@@ -13,14 +13,26 @@ import { TENANT_ID_RX } from './control-db'
 
 interface Entry {
   store: SqliteAdapter
+  /** Which file is open. The path alone does not say: see acquire(). */
+  inode: number
   users: number
   lastUsed: number
+  /** Replaced while in use; closed by whoever releases it last. */
+  stale?: boolean
 }
 
 export interface StoreLease {
   store: SqliteAdapter
   dbPath: string
   release: () => void
+}
+
+const inodeOf = (path: string): number => {
+  try {
+    return statSync(path).ino
+  } catch {
+    return -1
+  }
 }
 
 export class TenantStores {
@@ -62,14 +74,23 @@ export class TenantStores {
   }
 
   acquire(tenantId: string): StoreLease {
+    const path = this.dbPath(tenantId)
     let entry = this.open.get(tenantId)
+    // The admin CLI works on these files from another process. If the tenant was
+    // deleted there, this handle still reads the old file, and a new tenant with
+    // the same id would be shown the old one's data.
+    if (entry && entry.inode !== inodeOf(path)) {
+      if (entry.users === 0) entry.store.close()
+      else entry.stale = true
+      this.open.delete(tenantId)
+      entry = undefined
+    }
     if (!entry) {
       mkdirSync(this.dir(tenantId), { recursive: true, mode: 0o700 })
-      const path = this.dbPath(tenantId)
       const store = new SqliteAdapter(path)
       chmodSync(path, 0o600)
-      void store.repairOrphans()
-      entry = { store, users: 0, lastUsed: 0 }
+      store.repairOrphans().catch((err) => console.error(`[stores] ${tenantId}:`, err))
+      entry = { store, inode: inodeOf(path), users: 0, lastUsed: 0 }
       this.open.set(tenantId, entry)
     }
     entry.users++
@@ -79,11 +100,12 @@ export class TenantStores {
     let released = false
     return {
       store: held.store,
-      dbPath: this.dbPath(tenantId),
+      dbPath: path,
       release: () => {
         if (released) return
         released = true
         held.users--
+        if (held.stale && held.users === 0) held.store.close()
       },
     }
   }

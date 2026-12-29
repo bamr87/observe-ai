@@ -188,6 +188,21 @@ describe('tenant isolation', () => {
   })
 })
 
+test('a tenant deleted and made again by another process starts empty', async () => {
+  await seedBoth()
+  const cli = new Platform({ dataDir: dir })
+  cli.control.deleteTenant('acme')
+  cli.stores.retire('acme')
+  cli.control.createTenant({ id: 'acme' })
+  cli.close()
+  const admin = token('acme', 'admin')
+  expect(await json(call(admin, '/api/projects'))).toEqual([])
+  await call(token('acme', 'ingest'), '/api/events', { body: event({ payload: { prompt: 'new' } }) })
+  const text = await (await call(admin, '/api/sessions/same-session/events')).text()
+  expect(text).toContain('new')
+  expect(text).not.toContain('private to acme')
+})
+
 describe('roles', () => {
   const attempts: Array<[string, string, Init, Role[]]> = [
     ['read', '/api/projects', {}, ['admin', 'member', 'viewer']],
