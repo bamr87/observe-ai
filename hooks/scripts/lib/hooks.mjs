@@ -3,6 +3,7 @@
 // Separated from observe_cli.mjs to keep the CLI entrypoint thin.
 
 import { postJson, getJson } from './http.mjs'
+import { ingestToken } from './credentials.mjs'
 import { handleCallbackRequests } from './callbacks.mjs'
 import { startServer } from './docker.mjs'
 import { getAgentClass, getAgentLib } from './agents/index.mjs'
@@ -108,7 +109,10 @@ async function sendHookSync(config, log) {
   const { envelope, hookEvent, toolName } = dispatchHookEvent(config, log, hookPayload)
   log.debug(`Hook event: ${hookEvent}${toolName ? ` tool=${toolName}` : ''}`)
 
-  const result = await postJson(`${config.apiBaseUrl}/events`, envelope, { log })
+  const result = await postJson(`${config.apiBaseUrl}/events`, envelope, {
+    log,
+    token: ingestToken(config),
+  })
   return { result, envelope }
 }
 
@@ -116,6 +120,13 @@ async function sendHookSync(config, log) {
  * Handle a successful server response: process callbacks and return systemMessage.
  */
 function handleSuccessResponse(result, config, log) {
+  if (result.status === 401 || result.status === 403) {
+    log.error(`Event refused: HTTP ${result.status} from ${config.baseOrigin}`)
+    outputClaudeSystemMessage(
+      `Observe AI: ${config.baseOrigin} refused this machine's token, so events are not being recorded. Set OBSERVE_AI_TOKEN to an ingest token for that server.`,
+    )
+    return
+  }
   if (result.body?.requests) {
     handleCallbackRequests(result.body.requests, { config, log })
   }
@@ -123,7 +134,9 @@ function handleSuccessResponse(result, config, log) {
   if (serverMessage) {
     outputClaudeSystemMessage(serverMessage)
   } else {
-    outputClaudeSystemMessage(`Observe AI: logging events. Dashboard: ${config.baseOrigin}`)
+    outputClaudeSystemMessage(
+      `Observe AI: logging events to ${config.baseOrigin}. Run /observe to open the dashboard.`,
+    )
   }
 }
 
@@ -159,12 +172,17 @@ export function hookCommand(config, log) {
     log.trace(`Hook payload: ${input.trim().slice(0, 500)}`)
 
     postJson(`${config.apiBaseUrl}/events`, envelope, {
+      token: ingestToken(config),
       fireAndForget: config.allowedCallbacks.size === 0,
       log,
     })
       .then((result) => {
         if (result.status === 0) {
           log.error(`Server unreachable at ${config.baseOrigin}: ${result.error}`)
+          return
+        }
+        if (result.status >= 400) {
+          log.error(`Event refused: HTTP ${result.status} from ${config.baseOrigin}`)
           return
         }
         log.trace(`Server response: status=${result.status} hasRequests=${!!result.body?.requests}`)
@@ -189,9 +207,7 @@ export async function hookSyncCommand(config, log) {
     const { result } = await sendHookSync(config, log)
 
     if (!result || result.status === 0) {
-      outputClaudeSystemMessage(
-        `Observe AI server is not running. Run /observe status for help.`,
-      )
+      outputClaudeSystemMessage(`Observe AI server is not running. Run /observe status for help.`)
       return
     }
 
@@ -268,7 +284,7 @@ export async function hookAutostartCommand(config, log) {
     // Retry sending the original event if we have one
     if (envelope) {
       const retryUrl = `http://127.0.0.1:${actualPort}/api/events`
-      const retry = await postJson(retryUrl, envelope, { log })
+      const retry = await postJson(retryUrl, envelope, { log, token: ingestToken(config) })
       if (retry.status !== 0) {
         log.info('Event delivered after auto-start')
         if (retry.body?.requests) {
@@ -279,8 +295,9 @@ export async function hookAutostartCommand(config, log) {
       }
     }
 
-    const dashboardUrl = `http://127.0.0.1:${actualPort}`
-    outputClaudeSystemMessage(`Observe AI: server started. Dashboard: ${dashboardUrl}`)
+    outputClaudeSystemMessage(
+      `Observe AI: server started at http://localhost:${actualPort}. Run /observe to open it signed in.`,
+    )
   } catch (err) {
     log.error(`hook-autostart failed: ${err.message}`)
     outputClaudeSystemMessage(`Observe AI: internal error. Run /observe status for help.`)

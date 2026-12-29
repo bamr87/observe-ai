@@ -11,6 +11,7 @@ thread.
 Required env (set in ``~/.hermes/.env``)::
 
     HERMES_OBSERVE_AI_URL=http://host.docker.internal:4990
+    HERMES_OBSERVE_AI_TOKEN=oai_...   # an ingest token for your tenant
 
 When unset the plugin is inert: ``register()`` returns immediately and no
 hooks are wired, so the per-hook cost is zero.
@@ -64,6 +65,7 @@ _HOOKS: tuple[str, ...] = (
 # the worker thread is started exactly once and lives for the process.
 _QUEUE: "queue.Queue[tuple[int, str, Dict[str, Any]]] | None" = None
 _BASE_URL: str = ""
+_TOKEN: str = ""
 _PROJECT_SLUG: str = ""
 _TIMEOUT_S: float = 2.0
 _MAX_CHARS: int = 12000
@@ -207,7 +209,7 @@ def _post(envelope: Dict[str, Any]) -> None:
     req = urllib.request.Request(
         f"{_BASE_URL}/api/events",
         data=body,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {_TOKEN}"},
         method="POST",
     )
     try:
@@ -318,7 +320,7 @@ def register(ctx) -> None:
     immediately without registering anything — the per-hook cost is zero
     when the plugin is "off."
     """
-    global _QUEUE, _BASE_URL, _PROJECT_SLUG, _TIMEOUT_S, _MAX_CHARS, _DEBUG
+    global _QUEUE, _BASE_URL, _TOKEN, _PROJECT_SLUG, _TIMEOUT_S, _MAX_CHARS, _DEBUG
 
     base_url = _env("HERMES_OBSERVE_AI_URL")
     if not base_url:
@@ -327,7 +329,15 @@ def register(ctx) -> None:
         )
         return
 
+    token = _env("HERMES_OBSERVE_AI_TOKEN")
+    if not token:
+        logger.warning(
+            "observe-ai: HERMES_OBSERVE_AI_TOKEN not set — plugin inert, the server refuses unsigned events"
+        )
+        return
+
     _BASE_URL = base_url.rstrip("/")
+    _TOKEN = token
     _PROJECT_SLUG = _env("HERMES_OBSERVE_AI_PROJECT_SLUG")
     _TIMEOUT_S = max(0.1, _env_int("HERMES_OBSERVE_AI_TIMEOUT_MS", 2000) / 1000.0)
     _MAX_CHARS = max(256, _env_int("HERMES_OBSERVE_AI_MAX_CHARS", 12000))

@@ -136,3 +136,12 @@ button:not([disabled]):not([data-no-pointer]),
 input[type='checkbox']:not([disabled]) {
   cursor: pointer;
 }
+
+/* Tailwind 4 draws an uncoloured `border` in the text colour. */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-border);
+  }
+}

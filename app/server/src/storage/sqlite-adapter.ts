@@ -1383,11 +1383,17 @@ export class SqliteAdapter implements EventStore {
     this.db.close()
   }
 
+  /**
+   * Give deleted space back to the disk. In steps, with a pause between them: a
+   * full VACUUM rewrites the file in one go and every tenant waits for it.
+   */
   async vacuum(): Promise<void> {
-    // VACUUM cannot run inside a transaction. better-sqlite3 exposes it
-    // directly via exec(). The DB briefly locks for writes, but for a
-    // local single-user tool the tradeoff is fine.
-    this.db.exec('VACUUM')
+    if (this.db.pragma('auto_vacuum', { simple: true }) !== 2) {
+      this.db.exec('VACUUM')
+      return
+    }
+    while (this.releasePages(2000)) await new Promise<void>((done) => setImmediate(done))
+    this.db.pragma('wal_checkpoint(TRUNCATE)')
   }
 
   async clearSessionEvents(sessionId: string): Promise<{ events: number; agents: number }> {

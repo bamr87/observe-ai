@@ -5,6 +5,8 @@ import type { WSMessage, WSClientMessage, ParsedEvent, Session, RecentSession } 
 import { pushNotification, clearNotification } from '@/components/sidebar/notification-indicator'
 import { useUIStore } from '@/stores/ui-store'
 import { useFilterStore } from '@/stores/filter-store'
+import { streamUrl } from '@/lib/tenant'
+import { whoAmI } from '@/lib/session'
 
 /** Patch the ['sessions', *] and ['recent-sessions', *] query caches so
  *  that any row matching sessionId with status='ended' flips to 'active'.
@@ -43,8 +45,6 @@ function markSessionActiveInCache(queryClient: QueryClient, sessionId: string): 
     return changed ? next : old
   })
 }
-
-const WS_URL = `ws://${window.location.host}/api/events/stream`
 
 // Fetch log level from server once on module load. Shares the page-
 // wide /api/health fetch with the version footer + settings modal.
@@ -213,7 +213,7 @@ export function useWebSocket(sessionId: string | null) {
       if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) return
 
       try {
-        const ws = new WebSocket(WS_URL)
+        const ws = new WebSocket(streamUrl())
         wsRef.current = ws
 
         ws.onopen = () => {
@@ -243,6 +243,9 @@ export function useWebSocket(sessionId: string | null) {
           setConnected(false)
           wsRef.current = null
           console.log('[WS] Disconnected, retrying in 3s...')
+          // A refused handshake looks like a lost network from here. Asking who
+          // we are tells them apart, and shows the sign-in page if that is it.
+          whoAmI().catch(() => {})
           reconnectTimeoutRef.current = setTimeout(connectWs, 3000)
         }
 

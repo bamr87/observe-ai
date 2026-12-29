@@ -21,10 +21,21 @@ const list = (raw: string | undefined) =>
  * *host* that may be a Windows path (`C:\Users\...`). It is joined as text:
  * POSIX `resolve` would mangle it (upstream issue #21).
  */
-export function hostPathOf(path: string, root = dataDir, hostRoot = process.env.OBSERVE_AI_HOST_DATA_DIR): string {
+export function hostPathOf(
+  path: string,
+  root = dataDir,
+  hostRoot = process.env.OBSERVE_AI_HOST_DATA_DIR,
+): string {
   if (!hostRoot || !path.startsWith(root + '/')) return path
   const sep = /^[A-Za-z]:\\/.test(hostRoot) ? '\\' : '/'
-  return hostRoot.replace(/[\\/]$/, '') + sep + path.slice(root.length + 1).split('/').join(sep)
+  return (
+    hostRoot.replace(/[\\/]$/, '') +
+    sep +
+    path
+      .slice(root.length + 1)
+      .split('/')
+      .join(sep)
+  )
 }
 
 function detectRuntime(): 'docker' | 'local' {

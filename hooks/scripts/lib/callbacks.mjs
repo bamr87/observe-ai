@@ -1,8 +1,24 @@
 import { postJson } from './http.mjs'
+import { ingestToken } from './credentials.mjs'
 import { AGENT_LIBS } from './agents/index.mjs'
 
 /* Array of all available callbacks */
 export const ALL_CALLBACK_HANDLERS = ['getSessionInfo']
+
+/**
+ * Where to post a callback's answer, or null when the server's request points
+ * anywhere but its own callback route. The string comes from the server, and
+ * the answer carries our token: `origin + "@evil.example/"` is another host.
+ */
+export function callbackUrlFor(baseOrigin, callback) {
+  try {
+    const url = new URL(String(callback), baseOrigin)
+    const ours = url.origin === new URL(baseOrigin).origin && !url.username && !url.password
+    return ours && url.pathname.startsWith('/api/callbacks/') ? url.href : null
+  } catch {
+    return null
+  }
+}
 
 /* Callbacks are functions invoked by the server via requests in API server response */
 const callbackHandlers = {
@@ -80,10 +96,14 @@ export async function handleCallbackRequests(requests, { config, log }) {
         agentClass: req.args?.agentClass ?? null,
         cwd: req.args?.cwd ?? null,
       }
-      const callbackUrl = `${config.baseOrigin}${req.callback}`
+      const callbackUrl = callbackUrlFor(config.baseOrigin, req.callback)
+      if (!callbackUrl) {
+        log.warn(`Refused callback address from the server: ${req.callback}`)
+        continue
+      }
       log.debug(`Posting callback response to ${callbackUrl}`)
 
-      const resp = await postJson(callbackUrl, payload)
+      const resp = await postJson(callbackUrl, payload, { token: ingestToken(config) })
       log.trace(`Callback response status: ${resp.status}`)
     }
   }

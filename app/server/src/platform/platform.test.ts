@@ -197,7 +197,9 @@ test('a tenant deleted and made again by another process starts empty', async ()
   cli.close()
   const admin = token('acme', 'admin')
   expect(await json(call(admin, '/api/projects'))).toEqual([])
-  await call(token('acme', 'ingest'), '/api/events', { body: event({ payload: { prompt: 'new' } }) })
+  await call(token('acme', 'ingest'), '/api/events', {
+    body: event({ payload: { prompt: 'new' } }),
+  })
   const text = await (await call(admin, '/api/sessions/same-session/events')).text()
   expect(text).toContain('new')
   expect(text).not.toContain('private to acme')
@@ -289,7 +291,8 @@ describe('tokens', () => {
 
   test('deleting a tenant needs its id twice, ends access and keeps the files aside', async () => {
     await seedBoth()
-    const del = (q: string) => call(t.operator, `/api/platform/tenants/acme${q}`, { method: 'DELETE' })
+    const del = (q: string) =>
+      call(t.operator, `/api/platform/tenants/acme${q}`, { method: 'DELETE' })
     expect((await del('')).status).toBe(400)
     const { movedTo } = await json(del('?confirm=acme'))
     expect(existsSync(join(movedTo, 'observe.db'))).toBe(true)
@@ -316,7 +319,10 @@ describe('browser sessions', () => {
   test('another origin, even another localhost port, cannot use the cookie to write', async () => {
     const Cookie = cookieOf(await login({ token: t['acme.admin'] }))
     const wipe = (headers: Record<string, string>) =>
-      call(null, '/api/data', { method: 'DELETE', headers: { Cookie, Host: 'localhost', ...headers } })
+      call(null, '/api/data', {
+        method: 'DELETE',
+        headers: { Cookie, Host: 'localhost', ...headers },
+      })
     expect((await wipe({ Origin: 'https://evil.example' })).status).toBe(403)
     expect((await wipe({ Origin: 'http://localhost:3000' })).status).toBe(403)
     expect((await wipe({ Origin: 'null' })).status).toBe(403)
@@ -343,7 +349,8 @@ describe('browser sessions', () => {
   })
 
   test('a sign-in code works once, and only while its token does', async () => {
-    const code = async (as: string) => (await json(call(as, '/api/auth/code', { method: 'POST' }))).code
+    const code = async (as: string) =>
+      (await json(call(as, '/api/auth/code', { method: 'POST' }))).code
     const first = await code(t['acme.member'])
     expect((await login({ code: first })).status).toBe(200)
     expect((await login({ code: first })).status).toBe(401)
@@ -384,7 +391,9 @@ describe('ingest limits and retention', () => {
   })
 
   test('retention goes by arrival time, not by what the sender claims', async () => {
-    await call(t['acme.ingest'], '/api/events', { body: event({ sessionId: 's1', timestamp: 1000 }) })
+    await call(t['acme.ingest'], '/api/events', {
+      body: event({ sessionId: 's1', timestamp: 1000 }),
+    })
     expect(await sweepTenant(platform, 'acme', 1)).toEqual({ events: 0, sessions: 0 })
     const lease = platform.stores.acquire('acme')
     lease.store['db'].exec('UPDATE events SET created_at = 1000')
@@ -407,7 +416,9 @@ describe('ingest limits and retention', () => {
     settings({ content: 'metadata' })
     const timestamp = Date.now()
     for (const prompt of ['one', 'two']) {
-      await call(t['acme.ingest'], '/api/events', { body: event({ timestamp, payload: { prompt } }) })
+      await call(t['acme.ingest'], '/api/events', {
+        body: event({ timestamp, payload: { prompt } }),
+      })
     }
     const rows = await json(call(t['acme.admin'], '/api/sessions/same-session/events'))
     expect(rows).toHaveLength(2)
@@ -498,6 +509,17 @@ describe('event stream', () => {
   const as = (tok: string) => ({ Authorization: `Bearer ${tok}` })
   const settle = () => new Promise((done) => setTimeout(done, 60))
 
+  test('over a real socket: an empty DELETE works, a text body does not', async () => {
+    const url = `http://127.0.0.1:${port()}/api/data`
+    const Authorization = `Bearer ${t['acme.admin']}`
+    const send = async (init: RequestInit) =>
+      (await fetch(url, { method: 'DELETE', ...init })).status
+    expect(await send({ headers: { Authorization } })).toBe(200)
+    expect(
+      await send({ headers: { Authorization, 'Content-Type': 'text/plain' }, body: '{}' }),
+    ).toBe(415)
+  })
+
   test('a handshake needs a credential that may read this tenant', async () => {
     const own = `http://127.0.0.1:${port()}`
     const login = await call(null, '/api/auth/login', { body: { token: t['acme.viewer'] } })
@@ -525,7 +547,8 @@ describe('event stream', () => {
   test('a client hears its own tenant only, even on the same session id', async () => {
     const [a, b] = [open(as(t['acme.viewer'])), open(as(t['globex.viewer']))]
     await Promise.all([a.status, b.status])
-    for (const c of [a, b]) c.ws.send(JSON.stringify({ type: 'subscribe', sessionId: 'same-session' }))
+    for (const c of [a, b])
+      c.ws.send(JSON.stringify({ type: 'subscribe', sessionId: 'same-session' }))
     await settle()
     await seedBoth()
     await settle()

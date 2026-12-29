@@ -11,18 +11,20 @@ type Env = { Variables: { store: SqliteAdapter; dbPath: string; principal: Princ
 
 const KEEP_BACKUPS = 3
 
+/** Bytes on disk. New writes sit in the write-ahead log until it is folded in. */
+function sizeOnDisk(dbPath: string): number {
+  return ['', '-wal'].reduce(
+    (sum, suffix) => sum + (statSync(dbPath + suffix, { throwIfNoEntry: false })?.size ?? 0),
+    0,
+  )
+}
+
 const router = new Hono<Env>()
 
 // GET /db/stats — DB file size + row counts for the Sessions tab
 router.get('/db/stats', async (c) => {
   const store = c.get('store')
-  let sizeBytes = 0
-  try {
-    sizeBytes = statSync(c.get('dbPath')).size
-  } catch {
-    // File may not exist yet in edge cases (fresh install, reset mid-request);
-    // fall through with 0 rather than erroring the whole endpoint.
-  }
+  const sizeBytes = sizeOnDisk(c.get('dbPath'))
   const { sessionCount, eventCount } = await store.getDbStats()
   // Where files live is the operator's business, not the tenant's.
   const dbPath = c.get('principal').role === 'operator' ? hostPathOf(c.get('dbPath')) : ''
@@ -38,12 +40,7 @@ router.post('/sessions/bulk-delete', async (c) => {
     return apiError(c, 400, 'sessionIds must be an array of strings')
   }
   const store = c.get('store')
-  let sizeBefore = 0
-  try {
-    sizeBefore = statSync(c.get('dbPath')).size
-  } catch {
-    // See /db/stats — tolerate a missing file rather than 500.
-  }
+  const sizeBefore = sizeOnDisk(c.get('dbPath'))
 
   console.log(`[admin] bulk-delete: starting for ${ids.length} session(s)`)
   const deleteStart = Date.now()
@@ -57,12 +54,7 @@ router.post('/sessions/bulk-delete', async (c) => {
   // confused about why "deleting 5GB of sessions" didn't free any space.
   const vacuumStart = Date.now()
   await store.vacuum()
-  let sizeAfter = 0
-  try {
-    sizeAfter = statSync(c.get('dbPath')).size
-  } catch {
-    // See above.
-  }
+  const sizeAfter = sizeOnDisk(c.get('dbPath'))
   const reclaimed = sizeBefore - sizeAfter
   console.log(
     `[admin] vacuum: ${sizeBefore} -> ${sizeAfter} bytes (reclaimed ${reclaimed}) in ${Date.now() - vacuumStart}ms`,

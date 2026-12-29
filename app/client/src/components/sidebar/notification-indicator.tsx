@@ -1,3 +1,4 @@
+import { tenantStorage } from '@/lib/tenant'
 import { useEffect, useRef } from 'react'
 import { Bell } from 'lucide-react'
 import { create } from 'zustand'
@@ -26,7 +27,7 @@ const LAST_SEEN_KEY = 'observe-ai-notifications-last-seen-ts'
 
 function readDismissedIds(): Set<string> {
   try {
-    const raw = localStorage.getItem(DISMISSED_KEY)
+    const raw = tenantStorage.getItem(DISMISSED_KEY)
     if (!raw) return new Set()
     const parsed = JSON.parse(raw)
     if (Array.isArray(parsed)) return new Set(parsed.filter((s) => typeof s === 'string'))
@@ -35,17 +36,17 @@ function readDismissedIds(): Set<string> {
 }
 function writeDismissedIds(ids: Set<string>) {
   try {
-    localStorage.setItem(DISMISSED_KEY, JSON.stringify([...ids]))
+    tenantStorage.setItem(DISMISSED_KEY, JSON.stringify([...ids]))
   } catch {}
 }
 function readLastSeenTs(): number {
-  const raw = localStorage.getItem(LAST_SEEN_KEY)
+  const raw = tenantStorage.getItem(LAST_SEEN_KEY)
   const n = raw ? Number(raw) : 0
   return Number.isFinite(n) && n >= 0 ? n : 0
 }
 function writeLastSeenTs(ts: number) {
   try {
-    localStorage.setItem(LAST_SEEN_KEY, String(ts))
+    tenantStorage.setItem(LAST_SEEN_KEY, String(ts))
   } catch {}
 }
 
@@ -58,7 +59,7 @@ interface PendingEntry {
 interface NotificationState {
   /** sessionId -> pending entry (most recent ts). */
   pending: Map<string, PendingEntry>
-  /** sessionIds the user clicked the bell on; survives reload via localStorage. */
+  /** sessionIds the user clicked the bell on; survives reload via tenantStorage. */
   dismissed: Set<string>
   /** max ts we've either rendered or dismissed; used as the `since` cursor. */
   lastSeenTs: number

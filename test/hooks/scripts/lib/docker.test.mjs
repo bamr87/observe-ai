@@ -114,9 +114,7 @@ describe('buildTranscriptMounts (issue #21)', () => {
 
 describe('buildDataMount (issue #20)', () => {
   it('mounts the data dir at /data without a relabel option by default', () => {
-    expect(buildDataMount('/home/me/.observe-ai/data')).toBe(
-      '/home/me/.observe-ai/data:/data',
-    )
+    expect(buildDataMount('/home/me/.observe-ai/data')).toBe('/home/me/.observe-ai/data:/data')
   })
 
   it('appends the SELinux relabel option (:z) when relabel is set', () => {

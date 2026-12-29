@@ -13,7 +13,7 @@ Observe AI dashboard and server management.
 
 - `/observe view` — Open the current session in the dashboard
 - `/observe stats` — Open the current session's stats modal in the dashboard
-- `/observe` — Open the dashboard URL
+- `/observe` — Open the dashboard, signed in
 - `/observe status` — Show server health and config details
 - `/observe start` — Start the server
 - `/observe stop` — Stop the server
@@ -27,42 +27,19 @@ Observe AI dashboard and server management.
 
 All commands are invoked via the wrapper at `scripts/cli.sh`, which resolves the path to `observe_cli.mjs` relative to this skill's install location. Do not reach outside the skill dir with `../` paths — the agentskills spec disallows it and it breaks portability across agents.
 
-The subcommand is in `$ARGUMENTS`. If empty, default to showing the dashboard URL.
+The subcommand is in `$ARGUMENTS`. If empty, open the dashboard.
 
-### /observe view
+### /observe, /observe view, /observe stats
 
-Opens the current session in the dashboard.
+Each opens the dashboard, signed in. The link works once and for two minutes, so open it straight away, and do not save it anywhere.
 
-1. Run health to get the dashboard origin:
-   ```bash
-   scripts/cli.sh health
-   ```
-2. From the output, take the `Dashboard:` URL (e.g. `http://localhost:4990`). If exit code 1, the server isn't running — tell the user to run `/observe start` and stop here.
-3. Construct the session URL: `<dashboard>/#/_/${CLAUDE_SESSION_ID}` (the `_` is the project placeholder; the dashboard resolves the real project from the session id).
-4. Open it in the user's default browser using the platform-appropriate command — `open <url>` on macOS, `xdg-open <url>` on Linux, `start <url>` on Windows. Pick based on the `Platform:` line in your environment context.
-5. Also print the URL in your response so the user can re-open it if needed.
-
-### /observe stats
-
-Opens the current session's stats modal in the dashboard, using a deep-link URL.
-
-1. Run health to get the dashboard origin:
-   ```bash
-   scripts/cli.sh health
-   ```
-2. From the output, take the `Dashboard:` URL (e.g. `http://localhost:4990`). If exit code 1, the server isn't running — tell the user to run `/observe start` and stop here.
-3. Construct the deep link: `<dashboard>/#/_/${CLAUDE_SESSION_ID}:session.stats`
-4. Open it in the user's default browser using the platform-appropriate command — `open <url>` on macOS, `xdg-open <url>` on Linux, `start <url>` on Windows. Pick based on the `Platform:` line in your environment context.
-5. Also print the URL in your response so the user can re-open it if needed.
-
-### /observe (no args)
-
-1. Run:
-   ```bash
-   scripts/cli.sh health
-   ```
-2. If exit code 0: show the dashboard URL from the output.
-3. If exit code 1: tell the user the server is not running and suggest `/observe start` or `/observe status`.
+1. Get the link:
+   - `/observe` (no args): `scripts/cli.sh open`
+   - `/observe view` (this session): `scripts/cli.sh open "/_/${CLAUDE_SESSION_ID}"`
+   - `/observe stats` (this session's stats): `scripts/cli.sh open "/_/${CLAUDE_SESSION_ID}:session.stats"`
+2. If the exit code is 1, show the message. When it says the server is not running, suggest `/observe start` and stop here.
+3. Open the link in the user's default browser: `open <url>` on macOS, `xdg-open <url>` on Linux, `start <url>` on Windows. Pick by the `Platform:` line in your environment context.
+4. Tell the user it is open. If the browser did not open, give them the link and say it expires in two minutes.
 
 ### /observe status
 

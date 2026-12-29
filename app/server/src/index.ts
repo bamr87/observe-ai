@@ -8,6 +8,9 @@ import { startConsumerSweep } from './consumer-tracker'
 import { Platform } from './platform/platform'
 import { startRetention } from './platform/retention'
 
+// Databases, their write-ahead logs and the tokens are for this user only.
+process.umask(0o077)
+
 const platform = new Platform({ dataDir: config.dataDir, maxOpenStores: config.maxOpenStores })
 platform.bootstrap()
 

@@ -2,9 +2,8 @@ import { useState, useEffect } from 'react'
 import Markdown from 'react-markdown'
 import { Dialog, DialogContent, DialogClose, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Github, X, ExternalLink } from 'lucide-react'
+import { ExternalLink, X } from 'lucide-react'
 import { api } from '@/lib/api-client'
-import { isNewerVersion } from '@/lib/utils'
 import { useUIStore } from '@/stores/ui-store'
 
 interface ChangelogModalProps {
@@ -47,7 +46,6 @@ const mdComponents = {
 export function ChangelogModal({ open, onOpenChange }: ChangelogModalProps) {
   const [markdown, setMarkdown] = useState<string | null>(null)
   const [error, setError] = useState(false)
-  const latestVersion = useUIStore((s) => s.latestVersion)
   const serverVersion = useUIStore((s) => s.serverVersion)
 
   useEffect(() => {
@@ -60,7 +58,6 @@ export function ChangelogModal({ open, onOpenChange }: ChangelogModalProps) {
   }, [open, markdown, error])
 
   const versionMismatch = serverVersion ? serverVersion !== __APP_VERSION__ : false
-  const outdated = latestVersion && isNewerVersion(__APP_VERSION__, latestVersion)
   const changelogUrl = __GITHUB_REPO_URL__ ? `${__GITHUB_REPO_URL__}/blob/main/CHANGELOG.md` : null
 
   return (
@@ -72,11 +69,6 @@ export function ChangelogModal({ open, onOpenChange }: ChangelogModalProps) {
         <div className="flex items-center px-6 pt-6 pb-0">
           <DialogTitle>Changelog</DialogTitle>
           <span className="ml-2 text-xs text-muted-foreground">v{__APP_VERSION__}</span>
-          {latestVersion && !versionMismatch && !outdated && (
-            <span className="ml-1.5 text-[10px] text-green-600 dark:text-green-400 bg-green-500/10 px-1.5 py-0.5 rounded-full">
-              up to date
-            </span>
-          )}
           <div className="flex items-center gap-1 ml-auto">
             {__GITHUB_REPO_URL__ && (
               <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
@@ -86,7 +78,7 @@ export function ChangelogModal({ open, onOpenChange }: ChangelogModalProps) {
                   rel="noopener noreferrer"
                   title="View on GitHub"
                 >
-                  <Github className="h-4 w-4" />
+                  <ExternalLink className="h-4 w-4" />
                 </a>
               </Button>
             )}
@@ -120,23 +112,6 @@ export function ChangelogModal({ open, onOpenChange }: ChangelogModalProps) {
                 </>
               )}
             </span>
-          </div>
-        )}
-
-        {outdated && changelogUrl && !versionMismatch && (
-          <div className="mx-6 mt-3 px-3 py-2 rounded-md bg-yellow-500/10 border border-yellow-500/30 text-sm flex items-start gap-2">
-            <span className="text-yellow-600 dark:text-yellow-400">
-              A newer version is available: <strong>v{latestVersion}</strong> (you're running v
-              {__APP_VERSION__}).
-            </span>
-            <a
-              href={changelogUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-yellow-700 dark:text-yellow-300 hover:underline whitespace-nowrap shrink-0"
-            >
-              View changelog <ExternalLink className="h-3 w-3" />
-            </a>
           </div>
         )}
 

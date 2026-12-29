@@ -47,8 +47,13 @@ export function bearer(header: string | null | undefined): string | null {
   return m ? m[1] : null
 }
 
-const hasBody = (c: Context) =>
-  c.req.raw.body !== null && c.req.header('content-length') !== '0'
+// By header, not by stream: Node hands over a stream for every POST and DELETE,
+// and a DELETE from the dashboard has nothing in it.
+function sendsSomethingElseThanJson(c: Context): boolean {
+  const type = c.req.header('content-type')
+  if (type !== undefined) return !/^application\/json\b/i.test(type)
+  return Number(c.req.header('content-length') ?? 0) > 0 || !!c.req.header('transfer-encoding')
+}
 
 /** Host allowlist, security headers and JSON-only bodies, for every path. */
 export function perimeter(): MiddlewareHandler<AppEnv> {
@@ -71,7 +76,7 @@ export function perimeter(): MiddlewareHandler<AppEnv> {
       c.header('Strict-Transport-Security', 'max-age=31536000')
     }
     if (c.req.path.startsWith('/api/')) c.header('Cache-Control', 'no-store')
-    if (hasBody(c) && !/^application\/json\b/i.test(c.req.header('content-type') ?? '')) {
+    if (sendsSomethingElseThanJson(c)) {
       return apiError(c, 415, 'Send the body as application/json')
     }
     await next()
@@ -137,7 +142,10 @@ export function gate(platform: Platform): MiddlewareHandler<AppEnv> {
 
     // A suspended tenant's own tokens are refused everywhere, not only on its data.
     const tenant = tenantId === null ? null : control.getTenant(tenantId)
-    if (tenant?.status === 'suspended' && (principal.tenantId !== null || need.permission === 'ingest')) {
+    if (
+      tenant?.status === 'suspended' &&
+      (principal.tenantId !== null || need.permission === 'ingest')
+    ) {
       return apiError(c, 403, 'This tenant is suspended', { code: 'SUSPENDED' })
     }
 

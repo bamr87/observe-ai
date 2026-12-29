@@ -1,3 +1,4 @@
+import { tenantStorage } from '@/lib/tenant'
 import { useSyncExternalStore, useCallback } from 'react'
 import { useUIStore } from '@/stores/ui-store'
 
@@ -190,12 +191,12 @@ let cachedCustomizations: IconCustomizations | null = null
 function getCustomizations(): IconCustomizations {
   if (cachedCustomizations !== null) return cachedCustomizations
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = tenantStorage.getItem(STORAGE_KEY)
     let data: IconCustomizations = raw ? JSON.parse(raw) : {}
     const migrated = migrateKeys(data)
     if (migrated !== data) {
       // Migration changed keys — save the migrated data back
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated))
+      tenantStorage.setItem(STORAGE_KEY, JSON.stringify(migrated))
       data = migrated
     }
     cachedCustomizations = data
@@ -207,7 +208,7 @@ function getCustomizations(): IconCustomizations {
 
 function saveCustomizations(customizations: IconCustomizations) {
   cachedCustomizations = customizations
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(customizations))
+  tenantStorage.setItem(STORAGE_KEY, JSON.stringify(customizations))
   notifyListeners()
   useUIStore.getState().bumpIconCustomizationVersion()
 }

@@ -30,6 +30,7 @@ Set in `~/.hermes/.env`:
 ```bash
 # Be sure to set the URL to whatever IP and port you're using for Observe AI
 HERMES_OBSERVE_AI_URL=http://localhost:4990
+HERMES_OBSERVE_AI_TOKEN=oai_...   # an ingest token for your tenant
 ```
 
 `HERMES_OBSERVE_AI_URL` should point at wherever `observe-ai` is

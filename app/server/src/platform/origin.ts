@@ -22,6 +22,10 @@ export function allowedHost(host: string, cfg: OriginConfig): boolean {
     return false
   }
   if (isLoopbackOrigin(`http://${host}`)) return true
+  // An address is not a name, so it cannot be rebound. Neither can the names
+  // containers use for their host: .internal is not a public domain.
+  if (/^[\d.]+$|^\[/.test(hostname)) return true
+  if (hostname === 'host.docker.internal' || hostname === 'host.containers.internal') return true
   if (cfg.allowedHosts.includes('*') || cfg.allowedHosts.includes(hostname)) return true
   return cfg.publicUrl !== '' && new URL(cfg.publicUrl).hostname === hostname
 }

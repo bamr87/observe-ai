@@ -84,6 +84,51 @@ async function getContainerState(config) {
 // -- Docker lifecycle ---------------------------------------------
 
 /**
+ * The `--user` for the container, so what it writes to the data directory
+ * belongs to the person running it. The image's own user is right only for a
+ * named volume. In a rootless engine, root inside *is* that person outside;
+ * otherwise the ids are passed straight through. Windows has no ids to pass.
+ */
+export function containerUserArgs(
+  rootless,
+  ids = { uid: process.getuid?.(), gid: process.getgid?.() },
+) {
+  if (rootless) return ['--user', '0:0']
+  return ids.uid === undefined ? [] : ['--user', `${ids.uid}:${ids.gid}`]
+}
+
+/** Podman and Docker report this in different places; one of them answers. */
+async function isRootless() {
+  const podman = await run('docker', ['info', '--format', '{{.Host.Security.Rootless}}'])
+  if (podman.ok) return podman.stdout === 'true'
+  const docker = await run('docker', ['info', '--format', '{{.SecurityOptions}}'])
+  return docker.ok && docker.stdout.includes('rootless')
+}
+
+/**
+ * Arguments for a one-off container that runs the admin command line on this
+ * install's data. It works whether or not the server is up.
+ */
+export async function adminRunArgs(config, argv, mounts = []) {
+  return [
+    'run',
+    '--rm',
+    '--network',
+    'none',
+    ...containerUserArgs(await isRootless()),
+    '-e',
+    'OBSERVE_AI_DATA_DIR=/data',
+    '-v',
+    buildDataMount(config.dataDir, config.selinuxRelabel),
+    ...mounts.flatMap((m) => ['-v', m]),
+    config.dockerImage,
+    'node_modules/.bin/tsx',
+    'src/cli.ts',
+    ...argv,
+  ]
+}
+
+/**
  * Build the `-p` value for `docker run`. Prefixes the host interface so the
  * published port binds to loopback by default rather than 0.0.0.0, keeping
  * the unauthenticated dashboard/WebSocket off other interfaces (GitHub
@@ -231,6 +276,8 @@ export async function startServer(config, log = console) {
   const envArgs = Object.entries(serverEnv).flatMap(([k, v]) => ['-e', `${k}=${v}`])
   const labelValue = config.expectedVersion || 'unknown'
 
+  const userArgs = containerUserArgs(await isRootless())
+
   function dockerRunArgs(portMapping) {
     // One mount per supported agent class. Each can resolve to a
     // different host path (user override) but the container side is
@@ -252,6 +299,11 @@ export async function startServer(config, log = console) {
       `${config.dockerLabel}=${labelValue}`,
       '-p',
       portMapping,
+      ...userArgs,
+      '--cap-drop',
+      'ALL',
+      '--security-opt',
+      'no-new-privileges',
       ...envArgs,
       '-v',
       buildDataMount(config.dataDir, config.selinuxRelabel),

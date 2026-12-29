@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useState } from 'react'
 
 type ThemeMode = 'light' | 'dark' | 'system'
 
@@ -22,7 +22,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const resolved = mode === 'system' ? getSystemTheme() : mode
 
-  useEffect(() => {
+  // Before the first paint, or a dark page flashes light and fades.
+  useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', resolved === 'dark')
     localStorage.setItem('app-theme', mode)
   }, [mode, resolved])

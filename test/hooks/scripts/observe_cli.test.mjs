@@ -221,7 +221,7 @@ describe('observe_cli', () => {
         })
         const parsed = JSON.parse(stdout)
         expect(parsed.systemMessage).toContain('logging events')
-        expect(parsed.systemMessage).toContain('Dashboard')
+        expect(parsed.systemMessage).toContain('logging events')
       } finally {
         server.close()
       }

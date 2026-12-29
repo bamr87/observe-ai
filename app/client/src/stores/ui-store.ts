@@ -1,3 +1,4 @@
+import { tenantStorage } from '@/lib/tenant'
 import { create } from 'zustand'
 import type { Label } from '@/types'
 import type { EnrichedEvent } from '@/agents/types'
@@ -369,15 +370,13 @@ interface UIState {
   // Version tracking
   serverVersion: string | null
   setServerVersion: (version: string) => void
-  latestVersion: string | null
-  setLatestVersion: (version: string) => void
 }
 
 const PINNED_STORAGE_KEY = 'observe-ai-pinned-sessions'
 
 function loadPinnedSessions(): Set<string> {
   try {
-    const raw = localStorage.getItem(PINNED_STORAGE_KEY)
+    const raw = tenantStorage.getItem(PINNED_STORAGE_KEY)
     return raw ? new Set(JSON.parse(raw)) : new Set()
   } catch {
     return new Set()
@@ -385,7 +384,7 @@ function loadPinnedSessions(): Set<string> {
 }
 
 function savePinnedSessions(ids: Set<string>) {
-  localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify([...ids]))
+  tenantStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify([...ids]))
 }
 
 const LABELS_STORAGE_KEY = 'observe-ai-labels'
@@ -393,7 +392,7 @@ const LABEL_MEMBERSHIP_STORAGE_KEY = 'observe-ai-label-memberships'
 
 function loadLabels(): Label[] {
   try {
-    const raw = localStorage.getItem(LABELS_STORAGE_KEY)
+    const raw = tenantStorage.getItem(LABELS_STORAGE_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -410,12 +409,12 @@ function loadLabels(): Label[] {
 }
 
 function saveLabels(labels: Label[]) {
-  localStorage.setItem(LABELS_STORAGE_KEY, JSON.stringify(labels))
+  tenantStorage.setItem(LABELS_STORAGE_KEY, JSON.stringify(labels))
 }
 
 function loadLabelMemberships(): Map<string, Set<string>> {
   try {
-    const raw = localStorage.getItem(LABEL_MEMBERSHIP_STORAGE_KEY)
+    const raw = tenantStorage.getItem(LABEL_MEMBERSHIP_STORAGE_KEY)
     if (!raw) return new Map()
     const parsed = JSON.parse(raw) as Record<string, string[]>
     const map = new Map<string, Set<string>>()
@@ -433,7 +432,7 @@ function saveLabelMemberships(memberships: Map<string, Set<string>>) {
   for (const [labelId, sessionIds] of memberships) {
     obj[labelId] = [...sessionIds]
   }
-  localStorage.setItem(LABEL_MEMBERSHIP_STORAGE_KEY, JSON.stringify(obj))
+  tenantStorage.setItem(LABEL_MEMBERSHIP_STORAGE_KEY, JSON.stringify(obj))
 }
 
 function genLabelId(): string {
@@ -699,9 +698,9 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
 
   sidebarTab:
-    (localStorage.getItem('observe-ai-sidebar-tab') as 'projects' | 'labels') || 'projects',
+    (tenantStorage.getItem('observe-ai-sidebar-tab') as 'projects' | 'labels') || 'projects',
   setSidebarTab: (tab) => {
-    localStorage.setItem('observe-ai-sidebar-tab', tab)
+    tenantStorage.setItem('observe-ai-sidebar-tab', tab)
     set({ sidebarTab: tab })
   },
 
@@ -709,25 +708,25 @@ export const useUIStore = create<UIState>((set, get) => ({
   // Remember the last tab the user viewed so the gear icon reopens
   // there. Fall back to 'settings' (Display) since that's the leftmost
   // tab in the modal.
-  settingsTab: localStorage.getItem('observe-ai-settings-tab') || 'settings',
+  settingsTab: tenantStorage.getItem('observe-ai-settings-tab') || 'settings',
   openSettings: (tab) => {
     if (tab) {
-      localStorage.setItem('observe-ai-settings-tab', tab)
+      tenantStorage.setItem('observe-ai-settings-tab', tab)
       set({ settingsOpen: true, settingsTab: tab })
     } else {
       set({ settingsOpen: true })
     }
   },
   setSettingsTab: (tab) => {
-    localStorage.setItem('observe-ai-settings-tab', tab)
+    tenantStorage.setItem('observe-ai-settings-tab', tab)
     set({ settingsTab: tab })
   },
   closeSettings: () => set({ settingsOpen: false }),
 
-  lastFilterId: localStorage.getItem('observe-ai-last-filter-id') || null,
+  lastFilterId: tenantStorage.getItem('observe-ai-last-filter-id') || null,
   setLastFilterId: (id) => {
-    if (id) localStorage.setItem('observe-ai-last-filter-id', id)
-    else localStorage.removeItem('observe-ai-last-filter-id')
+    if (id) tenantStorage.setItem('observe-ai-last-filter-id', id)
+    else tenantStorage.removeItem('observe-ai-last-filter-id')
     set({ lastFilterId: id })
   },
 
@@ -740,31 +739,31 @@ export const useUIStore = create<UIState>((set, get) => ({
       lastExpandedEventId: enabled ? null : s.lastExpandedEventId,
     })),
 
-  dedupEnabled: localStorage.getItem('observe-ai-dedup') !== 'off',
+  dedupEnabled: tenantStorage.getItem('observe-ai-dedup') !== 'off',
   setDedupEnabled: (enabled) => {
-    localStorage.setItem('observe-ai-dedup', enabled ? 'on' : 'off')
+    tenantStorage.setItem('observe-ai-dedup', enabled ? 'on' : 'off')
     window.location.reload()
   },
 
-  notificationsEnabled: localStorage.getItem('observe-ai-notifications') !== 'off',
+  notificationsEnabled: tenantStorage.getItem('observe-ai-notifications') !== 'off',
   setNotificationsEnabled: (enabled) => {
-    localStorage.setItem('observe-ai-notifications', enabled ? 'on' : 'off')
+    tenantStorage.setItem('observe-ai-notifications', enabled ? 'on' : 'off')
     set({ notificationsEnabled: enabled })
   },
 
-  activeIndicatorEnabled: localStorage.getItem('observe-ai-active-indicator') !== 'off',
+  activeIndicatorEnabled: tenantStorage.getItem('observe-ai-active-indicator') !== 'off',
   setActiveIndicatorEnabled: (enabled) => {
-    localStorage.setItem('observe-ai-active-indicator', enabled ? 'on' : 'off')
+    tenantStorage.setItem('observe-ai-active-indicator', enabled ? 'on' : 'off')
     set({ activeIndicatorEnabled: enabled })
   },
 
   activeIndicatorSeconds: (() => {
-    const raw = localStorage.getItem('observe-ai-active-indicator-seconds')
+    const raw = tenantStorage.getItem('observe-ai-active-indicator-seconds')
     const n = raw != null ? Number(raw) : NaN
     return Number.isFinite(n) && n > 0 ? n : ACTIVITY_CONFIG.pulseDurationMs / 1000
   })(),
   setActiveIndicatorSeconds: (seconds) => {
-    localStorage.setItem('observe-ai-active-indicator-seconds', String(seconds))
+    tenantStorage.setItem('observe-ai-active-indicator-seconds', String(seconds))
     set({ activeIndicatorSeconds: seconds })
   },
 
@@ -789,11 +788,11 @@ export const useUIStore = create<UIState>((set, get) => ({
   setSessionSortOrder: (order) => set({ sessionSortOrder: order }),
 
   // Default to the constellation view on a fresh load; an explicit prior choice
-  // (incl. 'sessions-list') persists via localStorage. Keep the id literal to
+  // (incl. 'sessions-list') persists via tenantStorage. Keep the id literal to
   // avoid importing the dashboard registry into the store (circular).
-  dashboardThemeId: localStorage.getItem('observe-ai-dashboard-theme') || 'constellation',
+  dashboardThemeId: tenantStorage.getItem('observe-ai-dashboard-theme') || 'constellation',
   setDashboardThemeId: (id) => {
-    localStorage.setItem('observe-ai-dashboard-theme', id)
+    tenantStorage.setItem('observe-ai-dashboard-theme', id)
     set({ dashboardThemeId: id })
   },
 
@@ -864,7 +863,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
   labelsModalScrollToId: null,
   openLabelsModal: (scrollToLabelId) => {
-    localStorage.setItem('observe-ai-settings-tab', 'labels')
+    tenantStorage.setItem('observe-ai-settings-tab', 'labels')
     set({
       settingsOpen: true,
       settingsTab: 'labels',
@@ -909,8 +908,6 @@ export const useUIStore = create<UIState>((set, get) => ({
 
   serverVersion: null,
   setServerVersion: (version) => set({ serverVersion: version }),
-  latestVersion: null,
-  setLatestVersion: (version) => set({ latestVersion: version }),
 }))
 
 if (typeof window !== 'undefined') {
@@ -968,20 +965,4 @@ if (typeof window !== 'undefined') {
       useUIStore.getState().setServerVersion(data.version)
     }
   })
-
-  // Fetch latest release version from GitHub on page load
-  const githubRepoUrl = typeof __GITHUB_REPO_URL__ !== 'undefined' ? __GITHUB_REPO_URL__ : ''
-  if (githubRepoUrl) {
-    const match = githubRepoUrl.match(/github\.com\/([^/]+\/[^/]+)/)
-    if (match) {
-      fetch(`https://api.github.com/repos/${match[1]}/releases/latest`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((release) => {
-          if (release?.tag_name) {
-            useUIStore.getState().setLatestVersion(release.tag_name.replace(/^v/, ''))
-          }
-        })
-        .catch(() => {})
-    }
-  }
 }

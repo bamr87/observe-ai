@@ -1,3 +1,4 @@
+import { tenantStorage } from '@/lib/tenant'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useUIStore } from '@/stores/ui-store'
 import { useNotificationStore } from '@/components/sidebar/notification-indicator'
@@ -106,19 +107,19 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
   const tooltipRef = useRef<HTMLDivElement>(null)
 
   const [paletteId, setPaletteId] = useState(() =>
-    resolvePaletteId(localStorage.getItem(PALETTE_STORAGE_KEY)),
+    resolvePaletteId(tenantStorage.getItem(PALETTE_STORAGE_KEY)),
   )
   const [reduced, setReduced] = useState(false)
   const [tau, setTau] = useState(90)
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const [windowMs, setWindowMs] = useState(
-    () => Number(localStorage.getItem(WINDOW_STORAGE_KEY)) || DEFAULT_WINDOW_MS,
+    () => Number(tenantStorage.getItem(WINDOW_STORAGE_KEY)) || DEFAULT_WINDOW_MS,
   )
   const [viewH, setViewH] = useState(
-    () => Number(localStorage.getItem(ZOOM_STORAGE_KEY)) || DEFAULT_VIEW_H,
+    () => Number(tenantStorage.getItem(ZOOM_STORAGE_KEY)) || DEFAULT_VIEW_H,
   )
   const [collapsed, setCollapsed] = useState(
-    () => localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1',
+    () => tenantStorage.getItem(COLLAPSED_STORAGE_KEY) === '1',
   )
 
   // The constellation renders an activity window, not the host's recent-30.
@@ -242,7 +243,7 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
   // recenter re-derives its size from camSize() (this viewH).
   useEffect(() => {
     viewHRef.current = viewH
-    localStorage.setItem(ZOOM_STORAGE_KEY, String(viewH))
+    tenantStorage.setItem(ZOOM_STORAGE_KEY, String(viewH))
     camRef.current = clampCam({ ...camRef.current, ...camSize() }, worldBoundsRef.current)
   }, [viewH, camSize])
 
@@ -520,18 +521,18 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
 
   const selectPalette = (id: string) => {
     setPaletteId(id)
-    localStorage.setItem(PALETTE_STORAGE_KEY, id)
+    tenantStorage.setItem(PALETTE_STORAGE_KEY, id)
   }
   const onWindowChange = (ms: number) => {
     setWindowMs(ms)
-    localStorage.setItem(WINDOW_STORAGE_KEY, String(ms))
+    tenantStorage.setItem(WINDOW_STORAGE_KEY, String(ms))
     // The visible projects change with the window — recenter on the next pack.
     camInitedRef.current = false
   }
   const onToggleCollapsed = () => {
     setCollapsed((c) => {
       const next = !c
-      localStorage.setItem(COLLAPSED_STORAGE_KEY, next ? '1' : '0')
+      tenantStorage.setItem(COLLAPSED_STORAGE_KEY, next ? '1' : '0')
       return next
     })
   }

@@ -1,11 +1,12 @@
 import { useCallback, useRef, useState } from 'react'
 import { PanelLeftClose, PanelLeftOpen, Moon, Sun, Wifi, WifiOff, Settings } from 'lucide-react'
-import { cn, isNewerVersion } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { focusSiblingMatching } from '@/lib/keyboard-nav'
 import { useUIStore } from '@/stores/ui-store'
 import { useTheme } from '@/components/theme-provider'
 import { ProjectLabelTabs } from './project-label-tabs'
 import { PinnedSessions } from './pinned-sessions'
+import { AccountMenu } from './account-menu'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { SettingsModal } from '@/components/settings/settings-modal'
@@ -17,9 +18,7 @@ interface SidebarProps {
 
 export function Sidebar({ connected }: SidebarProps) {
   const { sidebarCollapsed, sidebarWidth, setSidebarCollapsed, setSidebarWidth } = useUIStore()
-  const latestVersion = useUIStore((s) => s.latestVersion)
   const serverVersion = useUIStore((s) => s.serverVersion)
-  const outdated = latestVersion ? isNewerVersion(__APP_VERSION__, latestVersion) : false
   const versionMismatch = serverVersion ? serverVersion !== __APP_VERSION__ : false
   const { theme, toggleTheme } = useTheme()
   const resizing = useRef(false)
@@ -80,10 +79,8 @@ export function Sidebar({ connected }: SidebarProps) {
               useUIStore.getState().setSelectedProject(null)
             }}
           >
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground text-xs font-bold">
-              O
-            </div>
-            <span className="text-sm font-semibold truncate">Observe</span>
+            <img src="/favicon.svg" alt="" className="h-7 w-7 shrink-0" />
+            <span className="text-sm font-semibold truncate">Observe AI</span>
           </button>
         )}
         {!sidebarCollapsed && <div className="flex-1" />}
@@ -101,6 +98,8 @@ export function Sidebar({ connected }: SidebarProps) {
         </Button>
       </div>
 
+      <Separator />
+      <AccountMenu collapsed={sidebarCollapsed} />
       <Separator />
 
       {/* Content */}
@@ -153,9 +152,7 @@ export function Sidebar({ connected }: SidebarProps) {
                 'transition-colors',
                 versionMismatch
                   ? 'px-1.5 py-0.5 rounded-full border border-red-400 text-red-500 dark:border-red-500 dark:text-red-400'
-                  : outdated
-                    ? 'px-1.5 py-0.5 rounded-full border border-orange-400 text-orange-500 dark:border-orange-500 dark:text-orange-400'
-                    : 'text-muted-foreground/50',
+                  : 'text-muted-foreground/50',
               )}
             >
               v{__APP_VERSION__}

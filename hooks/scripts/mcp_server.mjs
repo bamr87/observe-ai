@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline'
 import { getConfig } from './lib/config.mjs'
 import { startServer } from './lib/docker.mjs'
 import { postJson } from './lib/http.mjs'
+import { ingestToken } from './lib/credentials.mjs'
 import { createLogger } from './lib/logger.mjs'
 
 const config = { ...getConfig() }
@@ -30,9 +31,11 @@ async function main() {
   const heartbeatUrl = `http://127.0.0.1:${actualPort}/api/consumer/heartbeat`
   const deregisterUrl = `http://127.0.0.1:${actualPort}/api/consumer/deregister`
 
+  const token = ingestToken(config)
+
   const cleanup = async () => {
     clearInterval(heartbeatInterval)
-    await postJson(deregisterUrl, { id: consumerId }, { log })
+    await postJson(deregisterUrl, { id: consumerId }, { log, token })
     log.info('Deregistered from server')
     process.exit(0)
   }
@@ -45,7 +48,7 @@ async function main() {
   let heartbeatFailures = 0
 
   async function sendHeartbeat() {
-    const result = await postJson(heartbeatUrl, { id: consumerId }, { log })
+    const result = await postJson(heartbeatUrl, { id: consumerId }, { log, token })
     if (result.status === 200) {
       heartbeatFailures = 0
     } else {

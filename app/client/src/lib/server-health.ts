@@ -6,7 +6,6 @@ export interface ServerHealth {
   version?: string
   logLevel?: string
   runtime?: string
-  dbPath?: string
   activeConsumers?: number
   activeClients?: number
   /** Whether OBSERVE_AI_TRANSCRIPT_STATS is set on the server. Drives

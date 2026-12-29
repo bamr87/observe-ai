@@ -28,7 +28,11 @@ function describe(platform: Platform, who: Principal) {
     role: who.role,
     permissions: ALL.filter((p) => can(who.role, p)),
     tenant: own ? brief(own) : null,
-    tenants: can(who.role, 'operate') ? platform.control.listTenants().map(brief) : own ? [brief(own)] : [],
+    tenants: can(who.role, 'operate')
+      ? platform.control.listTenants().map(brief)
+      : own
+        ? [brief(own)]
+        : [],
   }
 }
 
@@ -41,23 +45,35 @@ export function loginRouter(platform: Platform) {
     if (origin && !sameOrigin(origin, c.req.header('host'), config)) {
       return apiError(c, 403, 'Cross-origin request refused', { code: 'BAD_ORIGIN' })
     }
-    const body = (await c.req.json().catch(() => null)) as { token?: unknown; code?: unknown } | null
+    const body = (await c.req.json().catch(() => null)) as {
+      token?: unknown
+      code?: unknown
+    } | null
     const { control, metrics } = platform
     const token = typeof body?.token === 'string' ? body.token : null
     const code = typeof body?.code === 'string' ? body.code : null
-    const tokenId = code ? platform.redeemLoginCode(code) : control.authenticateToken(token)?.tokenId
+    const tokenId = code
+      ? platform.redeemLoginCode(code)
+      : control.authenticateToken(token)?.tokenId
     const id = tokenId ? control.createWebSession(tokenId, WEB_SESSION_MS) : null
     // Read it back, so a token revoked since the code was issued is refused.
     const who = control.authenticateWebSession(id)
     if (!id || !who) {
       metrics.authFailures.inc({ via: 'login' })
-      return apiError(c, 401, code ? 'That sign-in link has expired or was used' : 'That token is not valid', {
-        code: 'BAD_CREDENTIAL',
-      })
+      return apiError(
+        c,
+        401,
+        code ? 'That sign-in link has expired or was used' : 'That token is not valid',
+        {
+          code: 'BAD_CREDENTIAL',
+        },
+      )
     }
     if (!can(who.role, 'read')) {
       control.deleteWebSession(id)
-      return apiError(c, 403, `A ${who.role} token cannot open the dashboard`, { code: 'FORBIDDEN' })
+      return apiError(c, 403, `A ${who.role} token cannot open the dashboard`, {
+        code: 'FORBIDDEN',
+      })
     }
     setCookie(c, SESSION_COOKIE, id, {
       httpOnly: true,
@@ -151,7 +167,8 @@ export function adminRouter(platform: Platform) {
   })
   router.delete('/tenant/tokens/:id', (c) => {
     const id = c.req.param('id')
-    if (!control.revokeToken(id, c.get('tenant').id)) return apiError(c, 404, 'No such active token')
+    if (!control.revokeToken(id, c.get('tenant').id))
+      return apiError(c, 404, 'No such active token')
     dropClients((client) => client.principal.tokenId === id)
     return c.json({ ok: true })
   })

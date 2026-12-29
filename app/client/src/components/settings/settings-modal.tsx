@@ -8,6 +8,9 @@ import { IconSettings } from './icon-settings'
 import { GeneralSettings } from './general-settings'
 import { KeyboardSettings } from './keyboard-settings'
 import { FiltersTab } from './filters-tab'
+import { AccessTab } from './access-tab'
+import { TenantsTab } from './tenants-tab'
+import { currentTenant, may } from '@/lib/tenant'
 import { useUIStore } from '@/stores/ui-store'
 import { useFilterStore } from '@/stores/filter-store'
 import { useFilterDraftStore } from '@/stores/filter-draft-store'
@@ -27,11 +30,6 @@ import { useDbStats } from '@/hooks/use-db-stats'
 import { formatBytes } from '@/lib/format-bytes'
 import { Database, Container, Monitor, X } from 'lucide-react'
 
-interface ServerInfo {
-  dbPath: string
-  runtime: 'docker' | 'local'
-}
-
 export function SettingsModal() {
   const open = useUIStore((s) => s.settingsOpen)
   // Read tab + setter straight from the store so switching tabs inside
@@ -40,7 +38,7 @@ export function SettingsModal() {
   const activeTab = useUIStore((s) => s.settingsTab)
   const setSettingsTab = useUIStore((s) => s.setSettingsTab)
   const closeSettings = useUIStore((s) => s.closeSettings)
-  const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null)
+  const [runtime, setRuntime] = useState<'docker' | 'local' | null>(null)
   const dbStats = useDbStats(open)
 
   const draftCount = useFilterDraftStore((s) => s.drafts.size)
@@ -68,17 +66,14 @@ export function SettingsModal() {
   }
 
   useEffect(() => {
-    if (open && !serverInfo) {
+    if (open && !runtime) {
       // Shared page-wide /api/health fetch — by the time the user
       // opens settings, this is already cached.
       getServerHealth().then((data) => {
-        if (data?.dbPath) {
-          const runtime: 'docker' | 'local' = data.runtime === 'docker' ? 'docker' : 'local'
-          setServerInfo({ dbPath: data.dbPath, runtime })
-        }
+        if (data) setRuntime(data.runtime === 'docker' ? 'docker' : 'local')
       })
     }
-  }, [open, serverInfo])
+  }, [open, runtime])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -116,6 +111,8 @@ export function SettingsModal() {
               <TabsTrigger value="labels">Labels</TabsTrigger>
               <TabsTrigger value="sessions">Sessions</TabsTrigger>
               <TabsTrigger value="keyboard">Keyboard</TabsTrigger>
+              <TabsTrigger value="access">Access</TabsTrigger>
+              {may('operate') && <TabsTrigger value="tenants">Tenants</TabsTrigger>}
             </TabsList>
           </div>
           <TabsContent value="settings" className="flex-1 min-h-0 overflow-y-auto px-6 pb-6 pt-4">
@@ -147,18 +144,26 @@ export function SettingsModal() {
           <TabsContent value="keyboard" className="flex-1 min-h-0 overflow-y-auto px-6 pb-6 pt-4">
             <KeyboardSettings />
           </TabsContent>
+          <TabsContent value="access" className="flex-1 min-h-0 overflow-y-auto px-6 pb-6 pt-4">
+            <AccessTab />
+          </TabsContent>
+          {may('operate') && (
+            <TabsContent value="tenants" className="flex-1 min-h-0 overflow-y-auto px-6 pb-6 pt-4">
+              <TenantsTab />
+            </TabsContent>
+          )}
         </Tabs>
-        {serverInfo && (
+        {runtime && (
           <div className="px-6 py-3 border-t text-[11px] text-muted-foreground/60 flex items-center gap-1.5">
-            {serverInfo.runtime === 'docker' ? (
+            {runtime === 'docker' ? (
               <Container className="h-3 w-3 shrink-0" />
             ) : (
               <Monitor className="h-3 w-3 shrink-0" />
             )}
-            <span className="shrink-0">{serverInfo.runtime === 'docker' ? 'Docker' : 'Local'}</span>
+            <span className="shrink-0">{runtime === 'docker' ? 'Docker' : 'Local'}</span>
             <span className="text-muted-foreground/30">|</span>
             <Database className="h-3 w-3 shrink-0" />
-            <span className="truncate">{serverInfo.dbPath}</span>
+            <span className="truncate">{dbStats.data?.dbPath || currentTenant()?.name}</span>
             {dbStats.data && (
               <>
                 <span className="text-muted-foreground/30">|</span>

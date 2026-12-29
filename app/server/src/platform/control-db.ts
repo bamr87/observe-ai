@@ -230,7 +230,9 @@ export class ControlDb {
     input: { tenantId: string | null; role: Role; name: string; expiresAt?: number | null },
   ): TokenInfo {
     if (PLATFORM_ROLES.includes(input.role) !== (input.tenantId === null)) {
-      throw new ControlError('operator and monitor tokens have no tenant; every other role needs one')
+      throw new ControlError(
+        'operator and monitor tokens have no tenant; every other role needs one',
+      )
     }
     if (input.tenantId !== null && !this.getTenant(input.tenantId)) {
       throw new ControlError(`no tenant ${input.tenantId}`)
@@ -242,7 +244,15 @@ export class ControlDb {
         `INSERT INTO tokens (id, tenant_id, name, role, secret_hash, created_at, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, input.tenantId, name, input.role, hashSecret(secret), Date.now(), input.expiresAt ?? null)
+      .run(
+        id,
+        input.tenantId,
+        name,
+        input.role,
+        hashSecret(secret),
+        Date.now(),
+        input.expiresAt ?? null,
+      )
     return this.toToken(this.db.prepare('SELECT * FROM tokens WHERE id = ?').get(id))
   }
 
@@ -257,7 +267,9 @@ export class ControlDb {
   revokeToken(id: string, tenantId: string | null): boolean {
     return this.db.transaction(() => {
       const done = this.db
-        .prepare('UPDATE tokens SET revoked_at = ? WHERE id = ? AND tenant_id IS ? AND revoked_at IS NULL')
+        .prepare(
+          'UPDATE tokens SET revoked_at = ? WHERE id = ? AND tenant_id IS ? AND revoked_at IS NULL',
+        )
         .run(Date.now(), id, tenantId)
       if (done.changes) this.db.prepare('DELETE FROM web_sessions WHERE token_id = ?').run(id)
       return done.changes === 1
@@ -296,7 +308,9 @@ export class ControlDb {
     const now = Date.now()
     this.db.prepare('DELETE FROM web_sessions WHERE expires_at <= ?').run(now)
     this.db
-      .prepare('INSERT INTO web_sessions (id_hash, token_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+      .prepare(
+        'INSERT INTO web_sessions (id_hash, token_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
+      )
       .run(hashSecret(id), tokenId, now, now + ttlMs)
     return id
   }
@@ -324,7 +338,15 @@ export class ControlDb {
       .prepare(
         'INSERT INTO audit_log (at, actor, role, tenant_id, action, target, ip) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(Date.now(), entry.actor, entry.role, entry.tenantId, entry.action, entry.target, entry.ip)
+      .run(
+        Date.now(),
+        entry.actor,
+        entry.role,
+        entry.tenantId,
+        entry.action,
+        entry.target,
+        entry.ip,
+      )
   }
 
   /** `undefined` reads every tenant's rows; a tenant id reads only its own. */

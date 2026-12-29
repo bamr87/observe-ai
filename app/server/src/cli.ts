@@ -81,11 +81,14 @@ export async function main(argv: string[], print: (line: string) => void): Promi
       case 'tenant delete': {
         const id = need(arg, 'the tenant id')
         if (!control.getTenant(id)) throw new ControlError(`no tenant ${id}`)
-        if (!values.yes) throw new ControlError(`add --yes to delete tenant ${id} and all its tokens`)
+        if (!values.yes)
+          throw new ControlError(`add --yes to delete tenant ${id} and all its tokens`)
         control.deleteTenant(id)
         const movedTo = stores.retire(id)
         record('tenant.delete', id)
-        print(movedTo ? `Deleted ${id}. Its data is in ${movedTo}` : `Deleted ${id}. It held no data`)
+        print(
+          movedTo ? `Deleted ${id}. Its data is in ${movedTo}` : `Deleted ${id}. It held no data`,
+        )
         return 0
       }
       case 'token list':
@@ -99,8 +102,11 @@ export async function main(argv: string[], print: (line: string) => void): Promi
         }
         return 0
       case 'token create': {
-        if (!isRole(values.role)) throw new ControlError(`--role must be one of ${ROLES.join(', ')}`)
-        const tenantId = PLATFORM_ROLES.includes(values.role) ? null : need(values.tenant, '--tenant')
+        if (!isRole(values.role))
+          throw new ControlError(`--role must be one of ${ROLES.join(', ')}`)
+        const tenantId = PLATFORM_ROLES.includes(values.role)
+          ? null
+          : need(values.tenant, '--tenant')
         const days = values['expires-days'] === undefined ? null : Number(values['expires-days'])
         if (days !== null && !(days > 0)) throw new ControlError('--expires-days must be over 0')
         const { token, info } = control.createToken({
@@ -116,7 +122,9 @@ export async function main(argv: string[], print: (line: string) => void): Promi
       case 'token revoke': {
         const id = need(arg, 'the token id')
         if (!control.revokeToken(id, values.tenant ?? null)) {
-          throw new ControlError(`no active token ${id}${values.tenant ? ` in ${values.tenant}` : ''}`)
+          throw new ControlError(
+            `no active token ${id}${values.tenant ? ` in ${values.tenant}` : ''}`,
+          )
         }
         record('token.revoke', values.tenant ?? null, id)
         print(`Revoked ${id}. Open dashboards lose access within 15 seconds`)
@@ -133,7 +141,8 @@ export async function main(argv: string[], print: (line: string) => void): Promi
       }
       case 'backup': {
         const to = resolve(need(verb, 'the directory'))
-        if (existsSync(join(to, 'control.db'))) throw new ControlError(`${to} already holds a backup`)
+        if (existsSync(join(to, 'control.db')))
+          throw new ControlError(`${to} already holds a backup`)
         mkdirSync(join(to, 'tenants'), { recursive: true, mode: 0o700 })
         await control.backup(join(to, 'control.db'))
         chmodSync(join(to, 'control.db'), 0o600)
@@ -161,6 +170,7 @@ export async function main(argv: string[], print: (line: string) => void): Promi
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${resolve(process.argv[1])}`).href) {
+  process.umask(0o077) // the same files as the server, the same privacy
   main(process.argv.slice(2), console.log).then(
     (code) => process.exit(code),
     (err: Error & { code?: string }) => {

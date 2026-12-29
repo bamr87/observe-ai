@@ -6,11 +6,12 @@
 import { createInterface } from 'node:readline'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { getConfig } from './lib/config.mjs'
-import { getJson } from './lib/http.mjs'
+import { getJson, postJson } from './lib/http.mjs'
+import { operatorToken } from './lib/credentials.mjs'
 import { createLogger } from './lib/logger.mjs'
-import { startServer, stopServer } from './lib/docker.mjs'
+import { adminRunArgs, startServer, stopServer } from './lib/docker.mjs'
 import { removeDatabase } from './lib/fs.mjs'
 import { hookCommand, hookSyncCommand, hookAutostartCommand } from './lib/hooks.mjs'
 
@@ -25,6 +26,10 @@ switch (cliArgs.commands[0] || 'help') {
     console.log('  hook-sync:       Send an event and return systemMessage JSON')
     console.log('  hook-autostart:  Like hook-sync, but auto-starts server if unreachable')
     console.log('  health:          Check the server health')
+    console.log(
+      '  open [view]:     Print a link that signs a browser in (works once, for 2 minutes)',
+    )
+    console.log('  admin:           Manage tenants and tokens, import, back up (admin --help)')
     console.log('  start:           Start the server')
     console.log('  stop:            Stop the server')
     console.log('  restart:         Restart the server')
@@ -44,6 +49,12 @@ switch (cliArgs.commands[0] || 'help') {
     break
   case 'health':
     healthCommand()
+    break
+  case 'open':
+    openCommand()
+    break
+  case 'admin':
+    adminCommand()
     break
   case 'start':
     startCommand()
@@ -109,8 +120,7 @@ async function healthCommand(exit = true) {
       console.log(`  Container Name: ${config.containerName}`)
       console.log(`  Image: ${config.dockerImage}`)
     }
-    // Always the host-side path (server returns hostDbPath as dbPath).
-    console.log(`  Database: ${b.dbPath || 'unknown'}${isDocker ? ' (bind mounted)' : ''}`)
+    if (!config.hasCustomApiUrl) console.log(`  Data: ${config.dataDir}`)
     console.log(`  Log Level: ${b.logLevel || 'unknown'}`)
 
     if (config.expectedVersion && b.version && config.expectedVersion !== b.version) {
@@ -131,13 +141,66 @@ async function healthCommand(exit = true) {
   }
 }
 
+/**
+ * Print a sign-in link. The code in it works once and for two minutes, and it
+ * sits after the `#`, which browsers do not send to servers or proxies.
+ */
+async function openCommand() {
+  const token = operatorToken(config)
+  if (!token) {
+    console.error(
+      'No local operator token. For a shared server, sign in with the token you were given.',
+    )
+    process.exit(1)
+  }
+  const result = await postJson(`${config.apiBaseUrl}/auth/code`, {}, { log, token })
+  if (result.status !== 200) {
+    console.error(
+      result.status === 0
+        ? 'Observe AI server is not running. Start it with: observe_cli.mjs start'
+        : `The server refused the local operator token (HTTP ${result.status}).`,
+    )
+    process.exit(1)
+  }
+  const view = cliArgs.commands[1] ?? ''
+  const origin = config.baseOrigin.replace('127.0.0.1', 'localhost')
+  console.log(`${origin}/#code=${result.body.code}${view && `&view=${encodeURIComponent(view)}`}`)
+}
+
+/** Hand the rest of the command line to the server's own admin CLI. */
+async function adminCommand() {
+  const argv = cliArgs.commands.slice(1)
+  let command = resolve(config.installDir, 'app/server/node_modules/.bin/tsx')
+  let args = [resolve(config.installDir, 'app/server/src/cli.ts'), ...argv]
+  if (config.runtime === 'docker') {
+    const mounts = []
+    if (argv[0] === 'import' && argv[1]) {
+      const file = resolve(argv[1])
+      mounts.push(`${dirname(file)}:/import`)
+      argv[1] = `/import/${basename(file)}`
+    }
+    command = 'docker'
+    args = await adminRunArgs(config, argv, mounts)
+  }
+  const child = spawn(command, args, {
+    stdio: 'inherit',
+    env: { ...process.env, OBSERVE_AI_DATA_DIR: config.dataDir },
+  })
+  child.on('error', (err) => {
+    console.error(`Failed to run ${command}: ${err.message}`)
+    process.exit(1)
+  })
+  child.on('close', (code) => process.exit(code ?? 1))
+}
+
 async function startCommand(msg = 'Starting server...') {
   log.info(msg)
   const actualPort = await startServer(config, log)
   if (actualPort) {
     await healthCommand(false)
     console.log(`\nServer started on port ${actualPort}`)
-    console.log(`  Dashboard: http://127.0.0.1:${actualPort}`)
+    console.log(`  Dashboard: http://localhost:${actualPort}`)
+    console.log(`  Sign in: node ${config.cliPath} open`)
   } else {
     console.error('Failed to start server')
     process.exit(1)
@@ -227,9 +290,9 @@ function confirm(prompt) {
 }
 
 function parseArgs(args) {
-  // `logs-server` passes remaining args through to `docker logs`, so once
-  // it's the active command, everything after is captured verbatim.
-  const passthroughCommands = new Set(['logs-server'])
+  // `logs-server` and `admin` pass their arguments on, so once either is
+  // the active command, everything after is captured verbatim.
+  const passthroughCommands = new Set(['logs-server', 'admin'])
   const parsed = {
     commands: [],
     baseUrl: null,

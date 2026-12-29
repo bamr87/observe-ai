@@ -43,7 +43,7 @@ export class Platform {
       const tenant = String(saved.tenant ?? 'default')
       if (!this.control.getTenant(tenant)) {
         // The server and its transcripts are on one person's machine.
-        this.control.createTenant({ id: tenant, settings: { transcripts: true } })
+        this.control.createTenant({ id: tenant, name: 'Local', settings: { transcripts: true } })
       }
       this.control.ensureToken(String(saved.operatorToken), {
         tenantId: null,

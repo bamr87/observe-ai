@@ -12,6 +12,7 @@ import {
   readVersionFile,
   ensureLocalDataDirs,
 } from './fs.mjs'
+import { ensureLocalCredentials } from './credentials.mjs'
 
 // Absolute path to root of this project, where the plugin is installed
 const installDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../../')
@@ -162,9 +163,7 @@ export function getConfig(overrides = {}) {
     serverPortFile,
     serverPortFileName,
     /**
-     * Host interface the server is published on. Loopback by default so the
-     * unauthenticated dashboard/WebSocket is not exposed beyond the local
-     * machine (GitHub issue #22). Set OBSERVE_AI_BIND=0.0.0.0 to allow
+     * Host interface the server is published on. Loopback by default. Set OBSERVE_AI_BIND=0.0.0.0 to allow
      * LAN access. In docker this is the host side of the `-p` mapping; in
      * local/dev it's passed to the server as the listen host.
      */
@@ -179,8 +178,7 @@ export function getConfig(overrides = {}) {
     hasCustomApiUrl: !!customApiBaseUrl,
     baseOrigin,
     localDataRootDir,
-    clientPort:
-      process.env.OBSERVE_AI_DEV_CLIENT_PORT || (runtime === 'dev' ? '5174' : serverPort),
+    clientPort: process.env.OBSERVE_AI_DEV_CLIENT_PORT || (runtime === 'dev' ? '5174' : serverPort),
 
     agentClass: overrides.agentClass || process.env.OBSERVE_AI_AGENT_CLASS || 'claude-code',
 
@@ -200,14 +198,12 @@ export function getConfig(overrides = {}) {
 
     projectSlug: overrides.projectSlug || process.env.OBSERVE_AI_PROJECT_SLUG || null,
     containerName:
-      overrides.containerName ||
-      process.env.OBSERVE_AI_DOCKER_CONTAINER_NAME ||
-      'observe-ai',
+      overrides.containerName || process.env.OBSERVE_AI_DOCKER_CONTAINER_NAME || 'observe-ai',
     dockerImage,
 
-    /* Local dir used to store sqlite database */
+    /* Local dir holding the server's databases and this install's tokens */
     dataDir,
-    databaseFileName: 'observe.db',
+    databaseFileName: 'tenants/default/observe.db',
 
     API_ID: 'observe-ai',
     dockerLabel: 'observe-ai.managed',
@@ -243,8 +239,7 @@ export function getConfig(overrides = {}) {
      * non-standard installs can override either via env vars.
      */
     transcriptClaudeHost:
-      process.env.OBSERVE_AI_TRANSCRIPT_CLAUDE_HOST_BASE ||
-      resolve(homeDir, '.claude/projects'),
+      process.env.OBSERVE_AI_TRANSCRIPT_CLAUDE_HOST_BASE || resolve(homeDir, '.claude/projects'),
     transcriptCodexHost:
       process.env.OBSERVE_AI_TRANSCRIPT_CODEX_HOST_BASE || resolve(homeDir, '.codex/sessions'),
 
@@ -263,15 +258,10 @@ export function getServerEnv(config) {
 
   return {
     OBSERVE_AI_SERVER_PORT: isDocker ? '4990' : config.serverPort,
-    OBSERVE_AI_DB_PATH: isDocker
-      ? `/data/${config.databaseFileName}`
-      : resolve(config.dataDir, config.databaseFileName),
-    // Host-side bind mount target for the DB. In docker mode the server
-    // surfaces this in /api/health so the dashboard can show the user
-    // where the DB lives on their machine, not /data/observe.db inside
-    // the container. Unset in local mode (DB_PATH already is the host
-    // path) — server falls back to DB_PATH.
-    OBSERVE_AI_HOST_DB_PATH: isDocker ? resolve(config.dataDir, config.databaseFileName) : '',
+    OBSERVE_AI_DATA_DIR: isDocker ? '/data' : config.dataDir,
+    // Where that directory is on the user's machine, so the dashboard can name
+    // a path they can open and not one inside the container.
+    OBSERVE_AI_HOST_DATA_DIR: isDocker ? config.dataDir : '',
     OBSERVE_AI_CLIENT_DIST_PATH: config.isDevRuntime
       ? '' // vite dev server serves the client
       : isDocker
@@ -287,18 +277,17 @@ export function getServerEnv(config) {
     OBSERVE_AI_RUNTIME_DEV: config.isDevRuntime ? '1' : '',
     OBSERVE_AI_SHUTDOWN_DELAY_MS: String(config.shutdownDelayMs),
     ...(config.isDevRuntime && { OBSERVE_AI_DEV_CLIENT_PORT: config.clientPort }),
-    OBSERVE_AI_STORAGE_ADAPTER: 'sqlite',
     OBSERVE_AI_TRANSCRIPT_STATS: config.transcriptStatsEnabled ? '1' : '0',
-    // Per-agent-class bind mounts. Host paths are user-overridable (in
-    // case CLI install lives somewhere non-default); container paths
-    // are fixed because docker.mjs only knows to mount these specific
-    // container-side locations.
-    OBSERVE_AI_TRANSCRIPT_CLAUDE_HOST_BASE:
-      isDocker && config.transcriptStatsEnabled ? config.transcriptClaudeHost : '',
+    // The only directories the server may read transcripts from. In docker each
+    // is also a bind mount, and docker.mjs fixes the container side.
+    OBSERVE_AI_TRANSCRIPT_CLAUDE_HOST_BASE: config.transcriptStatsEnabled
+      ? config.transcriptClaudeHost
+      : '',
     OBSERVE_AI_TRANSCRIPT_CLAUDE_CONTAINER_BASE:
       isDocker && config.transcriptStatsEnabled ? '/host/.claude/projects' : '',
-    OBSERVE_AI_TRANSCRIPT_CODEX_HOST_BASE:
-      isDocker && config.transcriptStatsEnabled ? config.transcriptCodexHost : '',
+    OBSERVE_AI_TRANSCRIPT_CODEX_HOST_BASE: config.transcriptStatsEnabled
+      ? config.transcriptCodexHost
+      : '',
     OBSERVE_AI_TRANSCRIPT_CODEX_CONTAINER_BASE:
       isDocker && config.transcriptStatsEnabled ? '/host/.codex/sessions' : '',
     // Only forward the CORS allowlist when the user set one; otherwise leave
@@ -319,10 +308,11 @@ export function getClientEnv(config) {
 }
 
 /**
- * Create the local data dirs. Called from start.mjs and docker.mjs before the
+ * Create the local data dirs and tokens. Called from start.mjs and docker.mjs before the
  * server is launched. A database from the upstream tool is never picked up on
  * its own; `observe-ai import` brings one in (docs/MIGRATING.md).
  */
 export function initLocalDataDirs(config) {
   ensureLocalDataDirs(config)
+  ensureLocalCredentials(config)
 }

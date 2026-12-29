@@ -31,7 +31,9 @@ export async function importDatabase(
     const { eventCount } = await lease.store.getDbStats()
     lease.release()
     if (eventCount > 0) {
-      throw new ControlError(`tenant ${tenantId} already has ${eventCount} events; import into a new one`)
+      throw new ControlError(
+        `tenant ${tenantId} already has ${eventCount} events; import into a new one`,
+      )
     }
   }
 
@@ -47,7 +49,9 @@ export async function importDatabase(
     const from = new Database(source, { readonly: true, fileMustExist: true })
     try {
       const tables = from
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('sessions','events','agents')")
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('sessions','events','agents')",
+        )
         .all()
       if (tables.length !== 3) throw new ControlError(`${source} is not an Agents Observe database`)
       await from.backup(work)
@@ -63,7 +67,9 @@ export async function importDatabase(
     const mode = tenant.settings.content
     if (mode !== 'full') {
       const update = db.prepare('UPDATE events SET payload = ?, _meta = ? WHERE id = ?')
-      const page = db.prepare('SELECT id, payload, _meta FROM events WHERE id > ? ORDER BY id LIMIT 500')
+      const page = db.prepare(
+        'SELECT id, payload, _meta FROM events WHERE id > ? ORDER BY id LIMIT 500',
+      )
       let last = 0
       for (;;) {
         const rows = page.all(last) as { id: number; payload: string; _meta: string | null }[]

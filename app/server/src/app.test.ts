@@ -35,14 +35,16 @@ describe('dev mode redirect', () => {
 
 describe('CORS default policy (upstream issue #22)', () => {
   const allowed = async (origin: string, overrides = {}) =>
-    (await (await app(overrides)).request('/api/health', { headers: { Origin: origin } })).headers.get(
-      'access-control-allow-origin',
-    )
+    (
+      await (await app(overrides)).request('/api/health', { headers: { Origin: origin } })
+    ).headers.get('access-control-allow-origin')
 
   test('reflects loopback only, and never allows cookies across origins', async () => {
     expect(await allowed('http://localhost:5174')).toBe('http://localhost:5174')
     expect(await allowed('https://evil.example')).toBeNull()
-    const res = await (await app()).request('/api/health', {
+    const res = await (
+      await app()
+    ).request('/api/health', {
       headers: { Origin: 'http://localhost:5174' },
     })
     expect(res.headers.get('access-control-allow-credentials')).toBeNull()
@@ -56,7 +58,10 @@ describe('perimeter', () => {
     expect(await at('localhost:4990')).toBe(200)
     expect(await at('127.0.0.1:4990')).toBe(200)
     expect(await at('[::1]:4990')).toBe(200)
+    expect(await at('192.168.1.5:4990')).toBe(200)
+    expect(await at('host.docker.internal:4990')).toBe(200)
     expect(await at('evil.example:4990')).toBe(421)
+    expect(await at('127.0.0.1.evil.example')).toBe(421)
     expect(await at('localhost.evil.example')).toBe(421)
     expect(await at('observe.example', { publicUrl: 'https://observe.example' })).toBe(200)
     expect(await at('observe-ai:4990', { allowedHosts: ['observe-ai'] })).toBe(200)
@@ -65,7 +70,9 @@ describe('perimeter', () => {
   test('refuses a body that is not JSON, as a form or a no-cors fetch would send', async () => {
     const send = async (type: string) =>
       (
-        await (await app()).request('/api/events', {
+        await (
+          await app()
+        ).request('/api/events', {
           method: 'POST',
           headers: { 'Content-Type': type },
           body: '{}',
@@ -77,7 +84,9 @@ describe('perimeter', () => {
   })
 
   test('refuses a body over the limit before anyone parses it', async () => {
-    const res = await (await app({ maxBodyBytes: 100 })).request('/api/auth/login', {
+    const res = await (
+      await app({ maxBodyBytes: 100 })
+    ).request('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: 'x'.repeat(200) }),

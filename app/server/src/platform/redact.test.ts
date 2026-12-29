@@ -48,7 +48,10 @@ describe('credentials are masked', () => {
 
   test('a telling field name masks whatever it holds', () => {
     const out = JSON.stringify(
-      redactValue({ apiKey: 'plain', env: { DB_PASSWORD: 'x', PATH: '/bin' }, cookie: ['a=b'] }, () => {}),
+      redactValue(
+        { apiKey: 'plain', env: { DB_PASSWORD: 'x', PATH: '/bin' }, cookie: ['a=b'] },
+        () => {},
+      ),
     )
     expect(out).toBe(
       '{"apiKey":"[redacted:secret]","env":{"DB_PASSWORD":"[redacted:secret]","PATH":"/bin"},"cookie":["[redacted:secret]"]}',

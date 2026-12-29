@@ -1,4 +1,4 @@
-import { API_BASE } from '@/config/api'
+import { apiFetch } from '@/lib/tenant'
 import type {
   Project,
   Session,
@@ -47,10 +47,10 @@ async function parseErrorBody(res: Response): Promise<string | undefined> {
   return undefined
 }
 
-async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response
   try {
-    res = await fetch(`${API_BASE}${path}`, init)
+    res = await apiFetch(path, init)
   } catch (err) {
     // Network failure (server down, CORS, DNS, etc.)
     const message = err instanceof Error ? err.message : 'Network error'
@@ -73,7 +73,7 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
 async function fetchVoid(path: string, init?: RequestInit): Promise<void> {
   let res: Response
   try {
-    res = await fetch(`${API_BASE}${path}`, init)
+    res = await apiFetch(path, init)
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Network error'
     throw new ApiError(0, path, `Network error: ${message}`)
@@ -238,9 +238,7 @@ export const api = {
   // `error` code to a distinct user-facing message; treating these as
   // exceptions would lose that information.
   getTranscriptStats: async (sessionId: string): Promise<TranscriptStatsResponse> => {
-    const res = await fetch(
-      `${API_BASE}/sessions/${encodeURIComponent(sessionId)}/transcript-stats`,
-    )
+    const res = await apiFetch(`/sessions/${encodeURIComponent(sessionId)}/transcript-stats`)
     const body = await res.json().catch(() => ({}))
     if (!res.ok) {
       return {
@@ -260,7 +258,7 @@ export const api = {
     ids: string[],
   ): Promise<Record<string, TranscriptStatsModelPricing | null>> => {
     if (ids.length === 0) return {}
-    const res = await fetch(`${API_BASE}/models/pricing?ids=${encodeURIComponent(ids.join(','))}`)
+    const res = await apiFetch(`/models/pricing?ids=${encodeURIComponent(ids.join(','))}`)
     if (!res.ok) return {}
     const body = await res.json().catch(() => ({}))
     return (body.pricing ?? {}) as Record<string, TranscriptStatsModelPricing | null>

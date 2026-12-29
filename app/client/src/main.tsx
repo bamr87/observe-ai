@@ -1,52 +1,53 @@
-import { StrictMode } from 'react'
+import { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
-import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@tanstack/react-query'
-import { Toaster, toast } from 'sonner'
-import { App } from './App'
-import { ApiError } from './lib/api-client'
-import './agents/init'
+import { SignIn } from '@/components/sign-in'
+import { ThemeProvider } from '@/components/theme-provider'
+import { signIn, takeCodeFromAddress, whoAmI } from '@/lib/session'
+import { enterAs, whenSignedOut, type Me } from '@/lib/tenant'
 import './index.css'
 
-// Show a toast for any uncaught query/mutation error so the user immediately
-// knows when an API call has failed (e.g., server down, FK constraint, etc.).
-function handleQueryError(error: unknown) {
-  if (error instanceof ApiError) {
-    const description = error.path ? `${error.path} → ${error.message}` : error.message
-    toast.error('API error', { description, duration: Infinity })
-  } else if (error instanceof Error) {
-    toast.error('Unexpected error', { description: error.message, duration: Infinity })
-  } else {
-    toast.error('Unknown error', { duration: Infinity })
+const root = createRoot(document.getElementById('root')!)
+
+// The dashboard's stores read local storage as they load, so it is imported
+// only once the tenant is known.
+const Dashboard = lazy(() => import('./dashboard-root'))
+
+function open(me: Me) {
+  enterAs(me)
+  root.render(
+    <StrictMode>
+      <Suspense>
+        <Dashboard />
+      </Suspense>
+    </StrictMode>,
+  )
+}
+
+function askToSignIn(notice?: string) {
+  root.render(
+    <StrictMode>
+      <ThemeProvider>
+        <SignIn notice={notice} onSignedIn={open} />
+      </ThemeProvider>
+    </StrictMode>,
+  )
+}
+
+async function start() {
+  const code = takeCodeFromAddress()
+  if (code) {
+    const { me, error } = await signIn({ code })
+    if (me) return open(me)
+    const existing = await whoAmI()
+    return existing ? open(existing) : askToSignIn(error)
+  }
+  try {
+    const me = await whoAmI()
+    return me ? open(me) : askToSignIn()
+  } catch {
+    askToSignIn('The server cannot be reached. Check that it is running, then reload this page.')
   }
 }
 
-// Catch any unhandled promise rejection — this covers direct api.* calls
-// that aren't wrapped in useMutation (e.g., a delete button handler that
-// just calls api.deleteSession without try/catch).
-window.addEventListener('unhandledrejection', (event) => {
-  if (event.reason instanceof ApiError) {
-    handleQueryError(event.reason)
-    event.preventDefault()
-  }
-})
-
-const queryClient = new QueryClient({
-  queryCache: new QueryCache({ onError: handleQueryError }),
-  mutationCache: new MutationCache({ onError: handleQueryError }),
-  defaultOptions: {
-    queries: {
-      staleTime: 5000,
-      gcTime: 30_000,
-      refetchOnWindowFocus: false,
-    },
-  },
-})
-
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <App />
-      <Toaster position="bottom-right" richColors closeButton />
-    </QueryClientProvider>
-  </StrictMode>,
-)
+whenSignedOut(() => askToSignIn('Your session has ended. Sign in again to continue.'))
+void start()

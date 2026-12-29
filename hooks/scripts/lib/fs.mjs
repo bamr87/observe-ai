@@ -45,9 +45,7 @@ export function ensureLocalDataDirs(config) {
   const dataDir = validatePath(config.dataDir, 'dataDir')
   const logsDir = validatePath(config.logsDir, 'logsDir')
 
-  mkdirSync(rootDir, { recursive: true })
-  mkdirSync(dataDir, { recursive: true })
-  mkdirSync(logsDir, { recursive: true })
+  for (const dir of [rootDir, dataDir, logsDir]) mkdirSync(dir, { recursive: true, mode: 0o700 })
 }
 
 /**

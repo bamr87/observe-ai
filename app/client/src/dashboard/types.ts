@@ -1,3 +1,4 @@
+import { tenantStorage } from '@/lib/tenant'
 import type { ComponentType } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { RecentSession } from '@/types'
@@ -20,7 +21,7 @@ export interface DashboardThemeProps {
  * UI store and resolved back to the default if unknown.
  */
 export interface DashboardTheme {
-  /** Stable id persisted to localStorage. */
+  /** Stable id persisted to tenantStorage. */
   id: string
   name: string
   description?: string

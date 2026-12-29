@@ -479,20 +479,19 @@ describe('getServerEnv', () => {
     const env = mod.getServerEnv(cfg)
 
     expect(env.OBSERVE_AI_SERVER_PORT).toBe('4990')
-    expect(env.OBSERVE_AI_DB_PATH).toBe('/data/observe.db')
+    expect(env.OBSERVE_AI_DATA_DIR).toBe('/data')
     expect(env.OBSERVE_AI_CLIENT_DIST_PATH).toBe('/app/client/dist')
     expect(env.OBSERVE_AI_RUNTIME).toBe('docker')
-    expect(env.OBSERVE_AI_STORAGE_ADAPTER).toBe('sqlite')
   })
 
-  it('sets HOST_DB_PATH to the host bind mount target in docker', async () => {
+  it('sets HOST_DATA_DIR to the host bind mount target in docker', async () => {
     const mod = await loadModule()
     const cfg = mod.getConfig({ runtime: 'docker' })
     const env = mod.getServerEnv(cfg)
 
-    expect(env.OBSERVE_AI_HOST_DB_PATH).toBe(`${cfg.dataDir}/observe.db`)
-    // Container-side DB_PATH is unchanged.
-    expect(env.OBSERVE_AI_DB_PATH).toBe('/data/observe.db')
+    expect(env.OBSERVE_AI_HOST_DATA_DIR).toBe(cfg.dataDir)
+    // Container-side DATA_DIR is unchanged.
+    expect(env.OBSERVE_AI_DATA_DIR).toBe('/data')
   })
 
   it('uses host paths for local runtime', async () => {
@@ -501,14 +500,13 @@ describe('getServerEnv', () => {
     const env = mod.getServerEnv(cfg)
 
     expect(env.OBSERVE_AI_SERVER_PORT).toBe(cfg.serverPort)
-    expect(env.OBSERVE_AI_DB_PATH).toContain(cfg.dataDir)
-    expect(env.OBSERVE_AI_DB_PATH).toContain('observe.db')
+    expect(env.OBSERVE_AI_DATA_DIR).toBe(cfg.dataDir)
     expect(env.OBSERVE_AI_CLIENT_DIST_PATH).toContain('app/client/dist')
     expect(env.OBSERVE_AI_CLIENT_DIST_PATH).toContain(cfg.installDir)
     expect(env.OBSERVE_AI_RUNTIME).toBe('local')
-    // In local mode the server falls back to DB_PATH, so HOST_DB_PATH
+    // In local mode the server falls back to DATA_DIR, so HOST_DATA_DIR
     // is left empty to keep the env minimal.
-    expect(env.OBSERVE_AI_HOST_DB_PATH).toBe('')
+    expect(env.OBSERVE_AI_HOST_DATA_DIR).toBe('')
   })
 
   it('sets empty CLIENT_DIST_PATH and RUNTIME_DEV for dev runtime', async () => {
@@ -557,13 +555,12 @@ describe('getServerEnv', () => {
     expect(env.OBSERVE_AI_CORS_ORIGINS).toBe('https://a.example,https://b.example')
   })
 
-  it('always includes log level and storage adapter', async () => {
+  it('always includes the log level', async () => {
     const mod = await loadModule()
     for (const runtime of ['docker', 'local', 'dev']) {
       const cfg = mod.getConfig({ runtime })
       const env = mod.getServerEnv(cfg)
       expect(env.OBSERVE_AI_LOG_LEVEL).toBe(cfg.logLevel)
-      expect(env.OBSERVE_AI_STORAGE_ADAPTER).toBe('sqlite')
     }
   })
 })
@@ -616,14 +613,15 @@ describe('getServerEnv — transcript-stats env vars', () => {
     expect(env.OBSERVE_AI_TRANSCRIPT_CODEX_CONTAINER_BASE).toBe('/host/.codex/sessions')
   })
 
-  it('omits transcript-stats bases in local mode even when enabled', async () => {
+  it('names the directories the server may read in local mode, with no container side', async () => {
     process.env.OBSERVE_AI_TRANSCRIPT_STATS = '1'
     const mod = await loadModule()
-    const env = mod.getServerEnv(mod.getConfig({ runtime: 'local' }))
+    const cfg = mod.getConfig({ runtime: 'local' })
+    const env = mod.getServerEnv(cfg)
     expect(env.OBSERVE_AI_TRANSCRIPT_STATS).toBe('1')
-    expect(env.OBSERVE_AI_TRANSCRIPT_CLAUDE_HOST_BASE).toBe('')
+    expect(env.OBSERVE_AI_TRANSCRIPT_CLAUDE_HOST_BASE).toBe(cfg.transcriptClaudeHost)
     expect(env.OBSERVE_AI_TRANSCRIPT_CLAUDE_CONTAINER_BASE).toBe('')
-    expect(env.OBSERVE_AI_TRANSCRIPT_CODEX_HOST_BASE).toBe('')
+    expect(env.OBSERVE_AI_TRANSCRIPT_CODEX_HOST_BASE).toBe(cfg.transcriptCodexHost)
     expect(env.OBSERVE_AI_TRANSCRIPT_CODEX_CONTAINER_BASE).toBe('')
   })
 

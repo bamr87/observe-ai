@@ -61,7 +61,7 @@ export function httpRequest(url, options, body) {
   })
 }
 
-export function postJson(url, data, { fireAndForget = false, log } = {}) {
+export function postJson(url, data, { fireAndForget = false, log, token } = {}) {
   const body = JSON.stringify(data)
   return httpRequest(
     url,
@@ -70,6 +70,7 @@ export function postJson(url, data, { fireAndForget = false, log } = {}) {
       headers: {
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(body),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       fireAndForget,
       log,
