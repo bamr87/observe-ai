@@ -94,6 +94,7 @@ services:
       - --enable-feature=created-timestamp-zero-ingestion,promql-extended-range-selectors
     volumes:
       - ./prometheus:/etc/prometheus:ro
+      - ${SCRAPE_CONFIG_DIR:-./prometheus/scrape.d}:/etc/prometheus/scrape.d:ro
       - tokens:/tokens:ro
       - prometheus-data:/prometheus
     depends_on:
@@ -119,8 +120,9 @@ services:
       LOGS_READER_PASSWORD: ${LOGS_READER_PASSWORD:?run ./init.sh first}
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ${GRAFANA_DASHBOARDS_DIR:-./grafana/extra}:/var/lib/grafana/extra:ro
     healthcheck:
       test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/api/health']
       interval: 10s
@@ -214,7 +216,7 @@ services:
       XPACK_SECURITY_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?run ./init.sh first}
       XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
       XPACK_REPORTING_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
-      SERVER_PUBLICBASEURL: ${KIBANA_PUBLIC_URL:-http://127.0.0.1:4993}
+      SERVER_PUBLICBASEURL: ${KIBANA_PUBLIC_URL:-http://127.0.0.1:${KIBANA_PORT:-4993}}
       TELEMETRY_OPTIN: 'false'
     volumes: ['kibana-data:/usr/share/kibana/data']
     depends_on: { logs-setup: { condition: service_completed_successfully } }

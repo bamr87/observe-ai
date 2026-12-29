@@ -152,6 +152,17 @@ git submodule add https://github.com/bamr87/observe-ai.git projects/observe-ai
 
 Keep settings of your own out of the submodule: write the environment file elsewhere with `ENV_FILE=<path> ./init.sh …` and start with `docker compose --env-file <path> -f projects/observe-ai/stack/compose.yml up -d`. `OBSERVE_AI_NETWORK` names the network. The services answer there to plain names such as `prometheus`, so do not join it to a network that has those names already. `compose.expose.yml` publishes Prometheus, Elasticsearch and the log intakes on loopback for tools that query them.
 
+These settings take what is yours from outside the checkout:
+
+| Setting | What it takes |
+| --- | --- |
+| `SCRAPE_CONFIG_DIR` | A folder of Prometheus scrape jobs: each `*.yml` holds a `scrape_configs:` list. The job names `observe-ai`, `agents` and `node` are taken |
+| `GRAFANA_DASHBOARDS_DIR` | A folder of Grafana dashboards. They use the data sources `observe-metrics` and `observe-logs` |
+| `LABEL_PREFIX` | The prefix of the container labels that you already use |
+| `OBSERVE_AI_PORT`, `OTLP_HTTP_PORT`, `GRAFANA_PORT`, `KIBANA_PORT`, `PHOENIX_PORT` | The ports, when other programs already know an address |
+
+Folders are absolute paths, or relative to `stack/`. For more, such as another network, add a compose file of your own with a second `-f`; it can change any service.
+
 ## Licenses of the stores
 
 Observe AI is MIT. The programs that `stack/` starts are not part of it. As of December 2026, Phoenix is under the Elastic License 2.0, Elasticsearch and Kibana offer that license among others, and Grafana is under the AGPL. The Elastic License does not allow giving third parties the software as a hosted service. Running the stack for your own organization is fine. Before you sell access to these pages, get legal advice, or leave the parts out: the dashboard does not need them.

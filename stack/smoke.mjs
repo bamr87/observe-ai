@@ -8,7 +8,14 @@
 // secret of every kind in them, then reads each store back. It needs Docker
 // with Compose and about 4 GB of free memory. OBSERVE_AI_IMAGE names the image.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { IN_CONTEXT, SECRETS } from '../test/fixtures/secrets.mjs'
@@ -29,6 +36,19 @@ if (!running) {
     'OBSERVE_AI OTLP_HTTP GRAFANA KIBANA PHOENIX PROMETHEUS ELASTICSEARCH LOGS_CI LOGS_JOURNAL'
   ports.split(' ').forEach((p, i) => (own[`${p}_PORT`] = 14990 + i))
   if (process.env.OBSERVE_AI_IMAGE) own.OBSERVE_AI_IMAGE = process.env.OBSERVE_AI_IMAGE
+  // What an installation adds from outside the checkout.
+  own.SCRAPE_CONFIG_DIR = join(dir, 'scrape')
+  own.GRAFANA_DASHBOARDS_DIR = join(dir, 'boards')
+  mkdirSync(own.SCRAPE_CONFIG_DIR)
+  mkdirSync(own.GRAFANA_DASHBOARDS_DIR)
+  writeFileSync(
+    join(own.SCRAPE_CONFIG_DIR, 'own.yml'),
+    "scrape_configs:\n  - job_name: own\n    static_configs: [{ targets: ['grafana:3000'] }]\n",
+  )
+  writeFileSync(
+    join(own.GRAFANA_DASHBOARDS_DIR, 'own.json'),
+    JSON.stringify({ uid: 'own-board', title: 'Own', panels: [], schemaVersion: 41 }),
+  )
   const lines = Object.entries(own).map(([k, v]) => `${k}=${v}\n`)
   appendFileSync(envFile, lines.join(''))
 }
@@ -212,6 +232,10 @@ async function metrics() {
     rows(app)[0]?.value[1] > 0,
     app.text,
   )
+  if (!running) {
+    const own = await until(ask('up{job="own"}'), (r) => rows(r)[0]?.value[1] === '1')
+    check('prometheus: reads SCRAPE_CONFIG_DIR', rows(own)[0]?.value[1] === '1', own.text)
+  }
   check(
     'prometheus: rules load',
     (await call('PROMETHEUS', '/api/v1/rules')).text.includes('TargetDown'),
@@ -327,12 +351,15 @@ async function boards() {
     )
     check(`grafana: reads ${uid}`, got.status === 200, got.text)
   }
-  const found = await call('GRAFANA', '/api/search?type=dash-db', grafana)
+  const boards = () => call('GRAFANA', '/api/search?type=dash-db', grafana)
+  const found = await until(boards, (r) => running || r.text.includes('own-board'), 40)
   check(
     'grafana: dashboards are there',
     ['observe-usage', 'observe-node'].every((u) => found.text.includes(u)),
     found.text,
   )
+  if (!running)
+    check('grafana: reads GRAFANA_DASHBOARDS_DIR', found.text.includes('own-board'), found.text)
   check('grafana: no password, no answer', (await call('GRAFANA', '/api/search')).status === 401)
   const elastic = { headers: { ...basic('elastic', env.ELASTIC_PASSWORD), 'kbn-xsrf': 'true' } }
   const saved = await until(

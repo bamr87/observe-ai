@@ -1,0 +1,2 @@
+Dashboards of your own: each `*.json` file here shows up in Grafana's "Your dashboards" folder.
+To keep them outside this checkout, set GRAFANA_DASHBOARDS_DIR to their folder.
