@@ -1,7 +1,7 @@
 name: observe-ai
 version: "0.1.0"
 description: "Fire-and-forget observability — ships every Hermes hook payload to an observe-ai HTTP backend. Pure observation; never mutates payloads, never blocks the agent. Enable with `hermes plugins enable observe-ai`; configure with HERMES_OBSERVE_AI_URL."
-author: bash-365
+author: bamr87
 kind: standalone
 requires_env:
   - HERMES_OBSERVE_AI_URL

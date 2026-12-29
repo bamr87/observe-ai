@@ -1,7 +1,7 @@
 """observe-ai — fire-and-forget observability for Hermes.
 
 Ships every supported hook payload to an
-[observe-ai](https://github.com/bash-365/observe-ai) HTTP backend.
+[observe-ai](https://github.com/bamr87/observe-ai) HTTP backend.
 Pure observation: never mutates payloads, never blocks the agent. A missing
 or hung backend is invisible to Hermes — the hot path is bounded to a
 shallow dict copy and a non-blocking `Queue.put_nowait` (~µs). All

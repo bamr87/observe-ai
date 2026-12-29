@@ -18,7 +18,7 @@ x-service: &service
 
 x-app: &app
   <<: *service
-  image: ${OBSERVE_AI_IMAGE:-ghcr.io/bash-365/observe-ai:latest}
+  image: ${OBSERVE_AI_IMAGE:-ghcr.io/bamr87/observe-ai:latest}
   build: ..
   cap_drop: [ALL]
   read_only: true

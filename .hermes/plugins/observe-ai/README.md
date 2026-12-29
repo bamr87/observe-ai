@@ -1,7 +1,7 @@
 # observe-ai — Hermes plugin
 
 Fire-and-forget observability for Hermes. Ships every supported hook
-payload to an [observe-ai](https://github.com/bash-365/observe-ai)
+payload to an [observe-ai](https://github.com/bamr87/observe-ai)
 HTTP backend so Hermes shows up in the same dashboard as Claude Code.
 
 **Pure observation.** Never mutates payloads, never blocks the agent. The

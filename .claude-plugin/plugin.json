@@ -3,10 +3,10 @@
   "version": "1.0.0-alpha.1",
   "description": "Live, searchable record of what your coding agents do, for one person or many teams",
   "author": {
-    "name": "bash-365"
+    "name": "bamr87"
   },
-  "homepage": "https://github.com/bash-365/observe-ai",
-  "repository": "https://github.com/bash-365/observe-ai",
+  "homepage": "https://github.com/bamr87/observe-ai",
+  "repository": "https://github.com/bamr87/observe-ai",
   "license": "MIT",
   "keywords": [
     "observability",

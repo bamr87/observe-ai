@@ -3,8 +3,8 @@
   "version": "1.0.0-alpha.1",
   "description": "Multi-tenant observability for AI agents, forked from Agents Observe",
   "license": "MIT",
-  "repository": "https://github.com/bash-365/observe-ai",
-  "homepage": "https://github.com/bash-365/observe-ai",
+  "repository": "https://github.com/bamr87/observe-ai",
+  "homepage": "https://github.com/bamr87/observe-ai",
   "private": true,
   "scripts": {
     "start": "node start.mjs",

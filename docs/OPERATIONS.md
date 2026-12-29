@@ -147,7 +147,7 @@ Set `OBSERVE_AI_IMAGE` to a published version to skip the build. Versions of the
 The repository does not assume where it is checked out, and nothing outside it is needed.
 
 ```bash
-git submodule add https://github.com/bash-365/observe-ai.git projects/observe-ai
+git submodule add https://github.com/bamr87/observe-ai.git projects/observe-ai
 ```
 
 Keep settings of your own out of the submodule: write the environment file elsewhere with `ENV_FILE=<path> ./init.sh …` and start with `docker compose --env-file <path> -f projects/observe-ai/stack/compose.yml up -d`. `OBSERVE_AI_NETWORK` names the network. The services answer there to plain names such as `prometheus`, so do not join it to a network that has those names already. `compose.expose.yml` publishes Prometheus, Elasticsearch and the log intakes on loopback for tools that query them.

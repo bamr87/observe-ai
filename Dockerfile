@@ -17,7 +17,7 @@ COPY package.json /package.json
 RUN cd client && npm run build
 
 FROM node:24-slim
-LABEL org.opencontainers.image.source="https://github.com/bash-365/observe-ai" \
+LABEL org.opencontainers.image.source="https://github.com/bamr87/observe-ai" \
       org.opencontainers.image.licenses="MIT"
 
 WORKDIR /app

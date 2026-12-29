@@ -304,9 +304,9 @@ describe('config', () => {
   it('constructs dockerImage from version', async () => {
     const cfg = await loadConfig()
     if (cfg.expectedVersion) {
-      expect(cfg.dockerImage).toBe(`ghcr.io/bash-365/observe-ai:v${cfg.expectedVersion}`)
+      expect(cfg.dockerImage).toBe(`ghcr.io/bamr87/observe-ai:v${cfg.expectedVersion}`)
     } else {
-      expect(cfg.dockerImage).toBe('ghcr.io/bash-365/observe-ai:latest')
+      expect(cfg.dockerImage).toBe('ghcr.io/bamr87/observe-ai:latest')
     }
   })
 

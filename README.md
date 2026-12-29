@@ -21,7 +21,7 @@ It is a fork of [Agents Observe](https://github.com/simple10/agents-observe) by 
 You need Docker or Podman, Node.js 24, Bash, and Claude Code 2.1.335 or later. An older Claude Code works, but warns about hook events that it does not know.
 
 ```bash
-claude plugin marketplace add bash-365/observe-ai
+claude plugin marketplace add bamr87/observe-ai
 claude plugin install observe-ai
 claude
 ```
@@ -33,7 +33,7 @@ Data stays on your machine, in `~/.observe-ai` or Claude Code's own plugin direc
 ### For a team
 
 ```bash
-git clone https://github.com/bash-365/observe-ai.git
+git clone https://github.com/bamr87/observe-ai.git
 cd observe-ai/stack
 ./init.sh metrics logs traces      # or only the parts you want
 docker compose up -d

@@ -46,7 +46,7 @@ describe('codex.getSessionInfo', () => {
           git: {
             commit_hash: 'abc',
             branch: 'feat/agent-class-support',
-            repository_url: 'git@github.com:bash-365/observe-ai.git',
+            repository_url: 'git@github.com:bamr87/observe-ai.git',
           },
         },
       },
@@ -56,7 +56,7 @@ describe('codex.getSessionInfo', () => {
       slug: null,
       git: {
         branch: 'feat/agent-class-support',
-        repository_url: 'git@github.com:bash-365/observe-ai.git',
+        repository_url: 'git@github.com:bamr87/observe-ai.git',
       },
     })
     rmSync(dir, { recursive: true, force: true })

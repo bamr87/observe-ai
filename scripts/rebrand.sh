@@ -21,9 +21,9 @@ files=$(printf '%s\n' "$files" | grep -Ev "$KEEP" || true)
 printf '%s\n' "$files" | while IFS= read -r f; do
   if [ ! -f "$f" ] || ! grep -Iq . "$f"; then continue; fi
   sed -i \
-    -e 's#ghcr\.io/simple10/agents-observe#ghcr.io/bash-365/observe-ai#g' \
+    -e 's#ghcr\.io/simple10/agents-observe#ghcr.io/bamr87/observe-ai#g' \
     -e 's#github\.com/simple10/agents-observe/issues#github.com/simple10/agents-observe@@KEEP@@/issues#g' \
-    -e 's#simple10/agents-observe\([^@]\|$\)#bash-365/observe-ai\1#g' \
+    -e 's#simple10/agents-observe\([^@]\|$\)#bamr87/observe-ai\1#g' \
     -e 's#simple10-agents-observe#observe-ai#g' \
     -e 's#AGENTS_OBSERVE_#OBSERVE_AI_#g' \
     -e 's#Agents Observe#Observe AI#g' \

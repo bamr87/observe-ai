@@ -99,7 +99,7 @@ export function getConfig(overrides = {}) {
   const version = readVersionFile(tmpConfig)
   const dockerImage =
     process.env.OBSERVE_AI_DOCKER_IMAGE ||
-    `ghcr.io/bash-365/observe-ai:${version ? `v${version}` : 'latest'}`
+    `ghcr.io/bamr87/observe-ai:${version ? `v${version}` : 'latest'}`
 
   // Notification trigger list. Three states — preserve the distinction:
   //   undefined  → agent-lib falls back to its default (['Notification'])
