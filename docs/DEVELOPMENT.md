@@ -1,6 +1,6 @@
 # Development Guide
 
-Detailed reference for developing agents-observe locally. For quick start, see [AGENTS.md](../AGENTS.md).
+Detailed reference for developing observe-ai locally. For quick start, see [AGENTS.md](../AGENTS.md).
 
 ## Architecture
 
@@ -15,7 +15,7 @@ Claude Code Hooks  ->  hook.sh  ->  observe_cli.mjs  ->  API Server (SQLite)  ->
 - **Server** (`app/server/`) Hono + SQLite + WebSocket
 - **Client** (`app/client/`) React 19 + shadcn dashboard
 
-In dev mode, client and server run as separate processes on separate ports. In production/Docker, the client is bundled and served by the server on port 4981.
+In dev mode, client and server run as separate processes on separate ports. In production/Docker, the client is bundled and served by the server on port 4990.
 
 ## Commands
 
@@ -71,11 +71,11 @@ When using git worktrees for parallel development, each worktree needs its own p
 Create a `.env` in the worktree root:
 
 ```bash
-AGENTS_OBSERVE_SERVER_PORT=4982
-AGENTS_OBSERVE_DEV_CLIENT_PORT=5179
+OBSERVE_AI_SERVER_PORT=4982
+OBSERVE_AI_DEV_CLIENT_PORT=5179
 ```
 
-Pick any unused ports — don't collide with the main checkout (4981/5174) or other worktrees. The `.env` is gitignored. The justfile loads it automatically.
+Pick any unused ports — don't collide with the main checkout (4990/5174) or other worktrees. The `.env` is gitignored. The justfile loads it automatically.
 
 ### Merging worktrees
 

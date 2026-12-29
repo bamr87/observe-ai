@@ -1,0 +1,7 @@
+Observe AI
+Copyright (c) 2026 the Observe AI contributors
+
+This product is a fork of Agents Observe (https://github.com/simple10/agents-observe),
+Copyright (c) 2025 Joe Johnston, used under the MIT License. The fork point is upstream
+commit b3a7238 (v0.9.12 plus four commits). Upstream's history is kept in this
+repository, and its license is in LICENSE.

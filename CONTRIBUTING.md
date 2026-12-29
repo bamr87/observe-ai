@@ -1,4 +1,4 @@
-# Contributing to Agents Observe
+# Contributing to Observe AI
 
 Thanks for your interest in contributing!
 

@@ -1,7 +1,7 @@
-# agents-observe — Hermes plugin
+# observe-ai — Hermes plugin
 
 Fire-and-forget observability for Hermes. Ships every supported hook
-payload to an [agents-observe](https://github.com/simple10/agents-observe)
+payload to an [observe-ai](https://github.com/bash-365/observe-ai)
 HTTP backend so Hermes shows up in the same dashboard as Claude Code.
 
 **Pure observation.** Never mutates payloads, never blocks the agent. The
@@ -18,7 +18,7 @@ Copy the plugin to `~/.hermes/plugins` or where ever you have Hermes installed.
 Then enable it in Hermes:
 
 ```bash
-hermes plugins enable agents-observe
+hermes plugins enable observe-ai
 ```
 
 Or check the box in the interactive `hermes plugins` UI.
@@ -28,30 +28,30 @@ Or check the box in the interactive `hermes plugins` UI.
 Set in `~/.hermes/.env`:
 
 ```bash
-# Be sure to set the URL to whatever IP and port you're using for Agents Observe
-HERMES_AGENTS_OBSERVE_URL=http://localhost:4981
+# Be sure to set the URL to whatever IP and port you're using for Observe AI
+HERMES_OBSERVE_AI_URL=http://localhost:4990
 ```
 
-`HERMES_AGENTS_OBSERVE_URL` should point at wherever `agents-observe` is
-serving its API. The Agents Observe backend must already be running.
+`HERMES_OBSERVE_AI_URL` should point at wherever `observe-ai` is
+serving its API. The Observe AI backend must already be running.
 
-The plugin is **inert** when `HERMES_AGENTS_OBSERVE_URL` is unset — `register()`
+The plugin is **inert** when `HERMES_OBSERVE_AI_URL` is unset — `register()`
 returns immediately and no hooks are wired, so the per-hook cost is zero.
 
 Optional tuning:
 
 ```bash
-HERMES_AGENTS_OBSERVE_PROJECT_SLUG=hermes        # _meta.project.slug on every envelope
-HERMES_AGENTS_OBSERVE_TIMEOUT_MS=2000            # per-POST HTTP timeout (worker only)
-HERMES_AGENTS_OBSERVE_QUEUE_SIZE=1000            # max queued envelopes before drop
-HERMES_AGENTS_OBSERVE_MAX_CHARS=12000            # per-string truncation cap
-HERMES_AGENTS_OBSERVE_DEBUG=true                 # INFO-level worker logs
+HERMES_OBSERVE_AI_PROJECT_SLUG=hermes        # _meta.project.slug on every envelope
+HERMES_OBSERVE_AI_TIMEOUT_MS=2000            # per-POST HTTP timeout (worker only)
+HERMES_OBSERVE_AI_QUEUE_SIZE=1000            # max queued envelopes before drop
+HERMES_OBSERVE_AI_MAX_CHARS=12000            # per-string truncation cap
+HERMES_OBSERVE_AI_DEBUG=true                 # INFO-level worker logs
 ```
 
 ## What gets sent
 
 For every fired hook, a single JSON POST to
-`${HERMES_AGENTS_OBSERVE_URL}/api/events`:
+`${HERMES_OBSERVE_AI_URL}/api/events`:
 
 ```json
 {
@@ -66,7 +66,7 @@ For every fired hook, a single JSON POST to
 }
 ```
 
-Mirrors the agents-observe Claude Code envelope so the existing dashboard
+Mirrors the observe-ai Claude Code envelope so the existing dashboard
 ingests both without a server-side change.
 
 ### Hooks observed (17)
@@ -90,7 +90,7 @@ original value — observation never alters the data flow.
 Done in the worker (off the hot path):
 
 - Recursion depth capped at 6; deeper structures collapse to `"<max-depth>"`.
-- Strings truncated to `HERMES_AGENTS_OBSERVE_MAX_CHARS` (default 12 000).
+- Strings truncated to `HERMES_OBSERVE_AI_MAX_CHARS` (default 12 000).
 - Dicts/lists capped at 200 entries.
 - `bytes` → `{"_type": "bytes", "len": N}`.
 - Non-primitive / non-collection objects (e.g. live `MessageEvent`) →
@@ -103,22 +103,22 @@ Anything still unserializable falls back through `json.dumps(default=repr)`.
 ## Verify
 
 ```bash
-hermes plugins list        # agents-observe → enabled
+hermes plugins list        # observe-ai → enabled
 hermes chat -q "hello"     # fires pre_llm_call, etc.
-open http://localhost:4981 # events should appear
+open http://localhost:4990 # events should appear
 ```
 
-If nothing arrives, set `HERMES_AGENTS_OBSERVE_DEBUG=true`, restart the
-Agents Observe server, and check the Hermes logs for `agents-observe:` lines — POST
+If nothing arrives, set `HERMES_OBSERVE_AI_DEBUG=true`, restart the
+Observe AI server, and check the Hermes logs for `observe-ai:` lines — POST
 errors are logged at INFO when debug is on.
 
 ## Disable
 
 ```bash
-hermes plugins disable agents-observe
+hermes plugins disable observe-ai
 ```
 
-Or unset `HERMES_AGENTS_OBSERVE_URL` — the plugin is inert without it.
+Or unset `HERMES_OBSERVE_AI_URL` — the plugin is inert without it.
 
 ## Why fire-and-forget?
 

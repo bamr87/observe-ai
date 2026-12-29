@@ -1,12 +1,12 @@
 {
-  "name": "agents-observe",
+  "name": "observe-ai",
   "version": "0.9.12",
   "description": "Real-time observability dashboard for Claude Code agents",
   "author": {
-    "name": "simple10"
+    "name": "bash-365"
   },
-  "homepage": "https://github.com/simple10/agents-observe",
-  "repository": "https://github.com/simple10/agents-observe",
+  "homepage": "https://github.com/bash-365/observe-ai",
+  "repository": "https://github.com/bash-365/observe-ai",
   "license": "MIT",
   "keywords": [
     "observability",

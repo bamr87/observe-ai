@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // hooks/scripts/observe_cli.mjs
-// CLI entrypoint for Agents Observe plugin.
+// CLI entrypoint for Observe AI plugin.
 // Thin dispatcher — command implementations live in lib/.
 
 import { createInterface } from 'node:readline'
@@ -100,7 +100,7 @@ async function healthCommand(exit = true) {
       }`,
     )
     console.log('')
-    console.log(`Agents Observe Server (${runtime}):`)
+    console.log(`Observe AI Server (${runtime}):`)
     console.log(`  Version: v${b.version || 'unknown'}`)
     console.log(`  Dashboard: ${config.baseOrigin}`)
     console.log(`  API: ${config.apiBaseUrl}`)
@@ -120,12 +120,12 @@ async function healthCommand(exit = true) {
     }
     exit && process.exit(0)
   } else if (result.status === 0) {
-    console.log(`Agents Observe server is not running.`)
+    console.log(`Observe AI server is not running.`)
     console.log(`  Checked: ${healthUrl}`)
     console.log(`  Error: ${result.error || 'connection refused'}`)
     exit && process.exit(1)
   } else {
-    console.log(`Agents Observe server error (HTTP ${result.status}):`)
+    console.log(`Observe AI server error (HTTP ${result.status}):`)
     console.log(JSON.stringify(result.body, null, 2))
     exit && process.exit(1)
   }
@@ -164,7 +164,7 @@ function logsServerCommand() {
 /**
  * Tail a log file from config.logsDir. Resolves the path itself so the
  * /observe skill doesn't have to probe ~/.claude/plugins/data/... and
- * ~/.agents-observe/... fallbacks.
+ * ~/.observe-ai/... fallbacks.
  */
 function logsFileCommand(filename) {
   const path = resolve(config.logsDir, filename)

@@ -1,27 +1,27 @@
-# Agents Observe
+# Observe AI
 
 Real-time observability dashboard for Claude Code and Codex agents.
 
 Includes powerful filtering, searching, and visualization of multi-agent sessions with full replay and token usage stats.
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/simple10/agents-observe/videos/docs/assets/dashboard.gif">
-    <img src="https://raw.githubusercontent.com/simple10/agents-observe/videos/docs/assets/dashboard.gif" alt="Agents Observe Dashboard Demo" />
+  <a href="https://raw.githubusercontent.com/bash-365/observe-ai/videos/docs/assets/dashboard.gif">
+    <img src="https://raw.githubusercontent.com/bash-365/observe-ai/videos/docs/assets/dashboard.gif" alt="Observe AI Dashboard Demo" />
   </a>
 </p>
 
 <p>
-<a href="https://raw.githubusercontent.com/simple10/agents-observe/videos/docs/assets/demo.mp4">Demo video</a>
+<a href="https://raw.githubusercontent.com/bash-365/observe-ai/videos/docs/assets/demo.mp4">Demo video</a>
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/simple10/agents-observe/main/docs/assets/dashboard2.png" alt="Agents Observe Dashboard Screenshot - Expanded Row" />
+  <img src="https://raw.githubusercontent.com/bash-365/observe-ai/main/docs/assets/dashboard2.png" alt="Observe AI Dashboard Screenshot - Expanded Row" />
 </p>
 
 > Version 0.9.7 adds token usage and cost breakdowns in session stats.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/simple10/agents-observe/main/docs/assets/session-token-usage1.png" alt="Agents Observe Session Token Usage" />
+  <img src="https://raw.githubusercontent.com/bash-365/observe-ai/main/docs/assets/session-token-usage1.png" alt="Observe AI Session Token Usage" />
 </p>
 
 ## Quick Start
@@ -30,10 +30,10 @@ Install as a `claude code` plugin:
 
 ```bash
 # Add this repo as a marketplace
-claude plugin marketplace add simple10/agents-observe
+claude plugin marketplace add bash-365/observe-ai
 
 # Install the plugin
-claude plugin install agents-observe
+claude plugin install observe-ai
 
 # Then just run claude
 # The plugin will auto start the MCP server and capture events
@@ -46,10 +46,10 @@ claude
 > /observe restart
 
 # Open the dashboard UI in a browser
-open http://localhost:4981
+open http://localhost:4990
 ```
 
-Default dashboard URL: <http://localhost:4981>
+Default dashboard URL: <http://localhost:4990>
 
 ## Data Location
 
@@ -57,26 +57,23 @@ By default, the SQLite DB and logs live under:
 
 - `$CLAUDE_PLUGIN_DATA` when running as a Claude plugin. Claude Code names this dir
   `<plugin>-<marketplace>` — so a marketplace install lands at
-  `~/.claude/plugins/data/agents-observe-agents-observe/`, and a `--plugin-dir`
-  install lands at `~/.claude/plugins/data/agents-observe-inline/`.
-- `~/.agents-observe/` when running outside Claude (Codex, manual CLI, dev).
+  `~/.claude/plugins/data/observe-ai-observe-ai/`, and a `--plugin-dir`
+  install lands at `~/.claude/plugins/data/observe-ai-inline/`.
+- `~/.observe-ai/` when running outside Claude (Codex, manual CLI, dev).
 
 The DB sits at `<root>/data/observe.db`, logs at `<root>/logs/`.
 
 To pin the location somewhere else — e.g. an external volume — set
-`AGENTS_OBSERVE_LOCAL_DATA_ROOT` in your `~/.claude/settings.json`:
+`OBSERVE_AI_LOCAL_DATA_ROOT` in your `~/.claude/settings.json`:
 
 ```jsonc
   // ~/.claude/settings.json
   "env": {
-    "AGENTS_OBSERVE_LOCAL_DATA_ROOT": "/path/to/your/dir"
+    "OBSERVE_AI_LOCAL_DATA_ROOT": "/path/to/your/dir"
   },
 ```
 
-Upgrading the plugin preserves your DB automatically. If you're upgrading
-from a pre-fix version (≤ 0.9.8) the server scans for a DB under the old
-version-scoped install dir on first start and copies it into the stable
-location. See `<root>/data/.migrated-from.json` for the record.
+Upgrading the plugin keeps your database.
 
 ---
 
@@ -108,12 +105,12 @@ Use the `/observe debug` claude command to help troubleshoot and fix installatio
 
 When Claude Code runs autonomously — spawning subagents, calling tools, reading files, executing commands — you have no visibility into what's actually happening. The terminal shows a fraction of the activity. Subagents are invisible. Tool calls blur together. And when something goes wrong three agents deep in a parallel execution, you're left reading through logs after the fact.
 
-Agents Observe captures every hook event as it happens and streams it to a live dashboard. You see exactly what each agent is doing, which tools it's calling, what files it's touching, and how subagents relate to their parents. In real time.
+Observe AI captures every hook event as it happens and streams it to a live dashboard. You see exactly what each agent is doing, which tools it's calling, what files it's touching, and how subagents relate to their parents. In real time.
 
 This matters because:
 
 - **Multi-agent work is opaque.** A coordinator spawns a code reviewer, a test runner, and a documentation agent in parallel. Without observability, you only see the final result. With it, you watch each agent work and catch problems as they happen.
-- **Tool calls are the ground truth.** The assistant's text output is a summary. The actual tool calls — the Bash commands, file reads, edits, grep patterns — tell you what Claude is really doing. Agents Observe shows you both.
+- **Tool calls are the ground truth.** The assistant's text output is a summary. The actual tool calls — the Bash commands, file reads, edits, grep patterns — tell you what Claude is really doing. Observe AI shows you both.
 - **Debugging is time travel.** When a subagent makes a bad edit or runs a destructive command, you need to trace back through the exact sequence of events. The event stream gives you that timeline with full payloads.
 - **Sessions are ephemeral, but patterns aren't.** By capturing events across sessions, you can see how agents behave over time, which tools they favor, and where they get stuck.
 
@@ -142,8 +139,8 @@ Claude Code Hooks  →  observe_cli.mjs  →  API Server (SQLite)  →  React Da
 ### 1. Clone and install dependencies
 
 ```bash
-git clone https://github.com/simple10/agents-observe.git agents-observe
-cd agents-observe
+git clone https://github.com/bash-365/observe-ai.git observe-ai
+cd observe-ai
 
 # Install just if needed
 brew install just
@@ -165,7 +162,7 @@ Copy the hooks from `.claude/settings.json` into your project's settings.in this
 - **Project-level** (recommended): `.claude/settings.json` in your project root
 - **User-level** (all projects): `~/.claude/settings.json`
 
-Update the `$CLAUDE_PROJECT_DIR` paths to point to your agents-observe install location.
+Update the `$CLAUDE_PROJECT_DIR` paths to point to your observe-ai install location.
 
 **Environment variables set in the config:**
 
@@ -173,10 +170,10 @@ A few commonly used ones:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AGENTS_OBSERVE_SERVER_PORT` | `4981` | Server port. |
-| `AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS` | `Notification` | Comma-separated hook events that trigger the bell. Empty string disables bells. |
-| `AGENTS_OBSERVE_PROJECT_SLUG` | (auto-detected) | Project slug shown in the dashboard URL. If not set, derived from the session transcript path. |
-| `AGENTS_OBSERVE_API_BASE_URL` | `http://127.0.0.1:4981/api` | Full URL for the events endpoint. |
+| `OBSERVE_AI_SERVER_PORT` | `4990` | Server port. |
+| `OBSERVE_AI_NOTIFICATION_ON_EVENTS` | `Notification` | Comma-separated hook events that trigger the bell. Empty string disables bells. |
+| `OBSERVE_AI_PROJECT_SLUG` | (auto-detected) | Project slug shown in the dashboard URL. If not set, derived from the session transcript path. |
+| `OBSERVE_AI_API_BASE_URL` | `http://127.0.0.1:4990/api` | Full URL for the events endpoint. |
 
 See [`docs/ENVIRONMENT.md`](./docs/ENVIRONMENT.md) for the full list.
 
@@ -190,7 +187,7 @@ just health
 just test-event
 ```
 
-Navigate to **<http://localhost:5174>** (dev) or **<http://localhost:4981>** (Docker). You should see the test event appear. Start a Claude Code session in your configured project and events will stream in automatically.
+Navigate to **<http://localhost:5174>** (dev) or **<http://localhost:4990>** (Docker). You should see the test event appear. Start a Claude Code session in your configured project and events will stream in automatically.
 
 ## Standalone Commands
 
@@ -266,9 +263,9 @@ Both local dev and Docker flows default to using the same sqlite database in ./d
 
 The plugin requires Docker to run the server. Make sure Docker Desktop (or the Docker daemon) is running, then restart Claude Code.
 
-**Port 4981 in use?**
+**Port 4990 in use?**
 
-The server auto-assigns a free port if 4981 is taken. To explicitly set a port, add `AGENTS_OBSERVE_SERVER_PORT=<port>` to your environment or `.env` file.
+The server auto-assigns a free port if 4990 is taken. To explicitly set a port, add `OBSERVE_AI_SERVER_PORT=<port>` to your environment or `.env` file.
 
 **Plugin not capturing events?**
 
@@ -278,7 +275,7 @@ Run `/observe debug` to diagnose. It checks server health, Docker container logs
 
 1. **Is the server running?** Run `just health` to check.
 2. **Is the hook script configured?** Copy the hooks from `.claude/settings.json` into your project's settings.
-3. **Is `AGENTS_OBSERVE_PROJECT_SLUG` set?** If `AGENTS_OBSERVE_PROJECT_SLUG` is not set, the project is auto-detected from the session transcript path.
+3. **Is `OBSERVE_AI_PROJECT_SLUG` set?** If `OBSERVE_AI_PROJECT_SLUG` is not set, the project is auto-detected from the session transcript path.
 4. **Can the hook reach the server?** Run `just test-event` — if the event appears in the dashboard, the server is reachable.
 
 **WebSocket disconnected?**

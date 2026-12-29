@@ -43,8 +43,8 @@ fi
 docker load -i /server-image.tar
 echo ""
 
-if ! docker images --format '{{.Repository}}:{{.Tag}}' | grep -q '^agents-observe:local$'; then
-  echo "FATAL: agents-observe:local not present in inner dockerd after load"
+if ! docker images --format '{{.Repository}}:{{.Tag}}' | grep -q '^observe-ai:local$'; then
+  echo "FATAL: observe-ai:local not present in inner dockerd after load"
   docker images
   exit 1
 fi
@@ -52,10 +52,10 @@ echo "Server image loaded successfully"
 echo ""
 
 # --- Configure plugin to use loaded image ------------------------------
-export AGENTS_OBSERVE_DOCKER_IMAGE=agents-observe:local
-export AGENTS_OBSERVE_TEST_SKIP_PULL=1
-echo "AGENTS_OBSERVE_DOCKER_IMAGE=$AGENTS_OBSERVE_DOCKER_IMAGE"
-echo "AGENTS_OBSERVE_TEST_SKIP_PULL=$AGENTS_OBSERVE_TEST_SKIP_PULL"
+export OBSERVE_AI_DOCKER_IMAGE=observe-ai:local
+export OBSERVE_AI_TEST_SKIP_PULL=1
+echo "OBSERVE_AI_DOCKER_IMAGE=$OBSERVE_AI_DOCKER_IMAGE"
+echo "OBSERVE_AI_TEST_SKIP_PULL=$OBSERVE_AI_TEST_SKIP_PULL"
 echo ""
 
 # --- Set CLAUDE_PLUGIN_ROOT ---------------------------------------------
@@ -78,18 +78,18 @@ CLAUDE_DEBUG_LOG=/tmp/claude-debug.log
 set +e
 su -s /bin/bash testuser -c "
   export CLAUDE_CODE_OAUTH_TOKEN='$CLAUDE_CODE_OAUTH_TOKEN'
-  export AGENTS_OBSERVE_DOCKER_IMAGE='$AGENTS_OBSERVE_DOCKER_IMAGE'
-  export AGENTS_OBSERVE_TEST_SKIP_PULL='$AGENTS_OBSERVE_TEST_SKIP_PULL'
-  export AGENTS_OBSERVE_LOG_LEVEL='${AGENTS_OBSERVE_LOG_LEVEL:-trace}'
-  export AGENTS_OBSERVE_PROJECT_SLUG='claude-test'
+  export OBSERVE_AI_DOCKER_IMAGE='$OBSERVE_AI_DOCKER_IMAGE'
+  export OBSERVE_AI_TEST_SKIP_PULL='$OBSERVE_AI_TEST_SKIP_PULL'
+  export OBSERVE_AI_LOG_LEVEL='${OBSERVE_AI_LOG_LEVEL:-trace}'
+  export OBSERVE_AI_PROJECT_SLUG='claude-test'
   # The plugin now publishes its server container on 127.0.0.1 by default
   # (issue #22). Inside this dind container that binds the dind loopback, so
   # the host port-forward into the dind eth0 (UI_PORT in the driver script)
   # cannot reach it: the dashboard is unreachable from the host for the
-  # manual UI check, though curl to 127.0.0.1:4981 still works from inside
+  # manual UI check, though curl to 127.0.0.1:4990 still works from inside
   # the dind. Publish on all interfaces so the forward chain works. Safe:
   # this dind container is the isolation boundary, not a shared host.
-  export AGENTS_OBSERVE_BIND=0.0.0.0
+  export OBSERVE_AI_BIND=0.0.0.0
   export CLAUDE_PLUGIN_ROOT='$CLAUDE_PLUGIN_ROOT'
   claude \
     --plugin-dir /plugin \
@@ -114,8 +114,8 @@ CHECK_3_RESULT="FAIL"; CHECK_3_DETAIL=""
 CHECK_4_MCP_COUNT=0
 CHECK_4_CLI_COUNT=0
 
-# Check 1: inner agents-observe container exists and is running
-CONTAINER_STATUS="$(docker ps -a --filter name=agents-observe --format '{{.Status}}' | head -1)"
+# Check 1: inner observe-ai container exists and is running
+CONTAINER_STATUS="$(docker ps -a --filter name=observe-ai --format '{{.Status}}' | head -1)"
 if [ -n "$CONTAINER_STATUS" ] && echo "$CONTAINER_STATUS" | grep -qi '^up'; then
   CHECK_1_RESULT="PASS"
   CHECK_1_DETAIL="$CONTAINER_STATUS"
@@ -124,7 +124,7 @@ else
 fi
 
 # Check 2: server health endpoint returns 200 with ok:true
-HEALTH_BODY="$(curl -sf http://127.0.0.1:4981/api/health 2>/tmp/curl-health.err || true)"
+HEALTH_BODY="$(curl -sf http://127.0.0.1:4990/api/health 2>/tmp/curl-health.err || true)"
 if [ -n "$HEALTH_BODY" ] && echo "$HEALTH_BODY" | jq -e '.ok == true' >/dev/null 2>&1; then
   CHECK_2_RESULT="PASS"
   CHECK_2_DETAIL="$(echo "$HEALTH_BODY" | jq -c '{ok, version, runtime}')"
@@ -133,7 +133,7 @@ else
 fi
 
 # Check 3: at least one session with at least one event captured
-SESSIONS_BODY="$(curl -sf http://127.0.0.1:4981/api/sessions/recent 2>/tmp/curl-sessions.err || true)"
+SESSIONS_BODY="$(curl -sf http://127.0.0.1:4990/api/sessions/recent 2>/tmp/curl-sessions.err || true)"
 if [ -n "$SESSIONS_BODY" ]; then
   SESSION_COUNT="$(echo "$SESSIONS_BODY" | jq 'if type == "array" then length elif .sessions then (.sessions | length) else 0 end' 2>/dev/null || echo 0)"
   if [ "${SESSION_COUNT:-0}" -gt 0 ]; then
@@ -199,11 +199,11 @@ echo "--- docker images ---"
 docker images
 echo ""
 
-echo "=== docker logs agents-observe (inner server container) ==="
-if docker ps -a --format '{{.Names}}' | grep -q '^agents-observe$'; then
-  docker logs agents-observe 2>&1 || true
+echo "=== docker logs observe-ai (inner server container) ==="
+if docker ps -a --format '{{.Names}}' | grep -q '^observe-ai$'; then
+  docker logs observe-ai 2>&1 || true
 else
-  echo "(agents-observe container not present)"
+  echo "(observe-ai container not present)"
 fi
 echo ""
 
@@ -262,14 +262,14 @@ echo "4. cli.log ERROR lines:    $CHECK_4_CLI_COUNT"
 # Check 5 (soft): UI HTML loads and references valid assets
 CHECK_5_RESULT="SKIP"
 CHECK_5_DETAIL=""
-UI_HTML="$(curl -sf http://127.0.0.1:4981/ 2>/dev/null || true)"
+UI_HTML="$(curl -sf http://127.0.0.1:4990/ 2>/dev/null || true)"
 if [ -n "$UI_HTML" ]; then
   if echo "$UI_HTML" | grep -q '<div id="root">' && echo "$UI_HTML" | grep -q '<script'; then
     # Verify JS assets are reachable
     ASSET_URLS="$(echo "$UI_HTML" | grep -oE '(src|href)="/assets/[^"]+' | sed 's/^[^"]*"//' || true)"
     ASSETS_OK=true
     for asset in $ASSET_URLS; do
-      if ! curl -sf "http://127.0.0.1:4981${asset}" -o /dev/null 2>/dev/null; then
+      if ! curl -sf "http://127.0.0.1:4990${asset}" -o /dev/null 2>/dev/null; then
         ASSETS_OK=false
         CHECK_5_DETAIL="missing asset: $asset"
         break
@@ -304,7 +304,7 @@ echo "[CHECKS_DONE]"
 # Keep alive if requested — works on PASS (for manual UI verification)
 # AND on FAIL (so the operator can `docker exec -it` in and poke around,
 # look at ~/.claude, run `claude --version`, etc.)
-if [ "${AGENTS_OBSERVE_TEST_KEEP_ALIVE:-}" = "1" ]; then
+if [ "${OBSERVE_AI_TEST_KEEP_ALIVE:-}" = "1" ]; then
   if [ "$FINAL_STATUS" = "PASS" ]; then
     echo "Container staying alive for manual UI check. Kill to exit."
   else
@@ -312,9 +312,9 @@ if [ "${AGENTS_OBSERVE_TEST_KEEP_ALIVE:-}" = "1" ]; then
     echo "  docker exec -it \$(hostname) bash"
   fi
   echo ""
-  if docker ps -a --format '{{.Names}}' | grep -q '^agents-observe$'; then
+  if docker ps -a --format '{{.Names}}' | grep -q '^observe-ai$'; then
     echo "=== Following inner server logs ==="
-    docker logs -f agents-observe 2>&1 &
+    docker logs -f observe-ai 2>&1 &
   fi
   sleep infinity
 fi

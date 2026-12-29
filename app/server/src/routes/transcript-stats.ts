@@ -15,7 +15,7 @@ router.get('/sessions/:sessionId/transcript-stats', async (c) => {
       {
         error: 'disabled',
         message:
-          'Transcript parsing is disabled. Unset AGENTS_OBSERVE_TRANSCRIPT_STATS (or remove the =0 override) on the server to re-enable.',
+          'Transcript parsing is disabled. Unset OBSERVE_AI_TRANSCRIPT_STATS (or remove the =0 override) on the server to re-enable.',
       },
       404,
     )

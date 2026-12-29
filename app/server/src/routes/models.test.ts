@@ -26,7 +26,7 @@ describe('GET /models/pricing', () => {
   beforeEach(() => {
     vi.resetModules()
     tmpDir = mkdtempSync(join(tmpdir(), 'models-route-'))
-    process.env.AGENTS_OBSERVE_DB_PATH = join(tmpDir, 'observe.db')
+    process.env.OBSERVE_AI_DB_PATH = join(tmpDir, 'observe.db')
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
@@ -43,7 +43,7 @@ describe('GET /models/pricing', () => {
   })
 
   afterEach(() => {
-    delete process.env.AGENTS_OBSERVE_DB_PATH
+    delete process.env.OBSERVE_AI_DB_PATH
     vi.unstubAllGlobals()
     try {
       rmSync(tmpDir, { recursive: true, force: true })

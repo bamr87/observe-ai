@@ -1,6 +1,6 @@
 # Fresh Install Test Harness
 
-Reproduces a pristine fresh-install environment and runs the real `claude` CLI against the agents-observe plugin end-to-end, verifying that the MCP-spawn → `startServer()` → event-capture flow works from zero state.
+Reproduces a pristine fresh-install environment and runs the real `claude` CLI against the observe-ai plugin end-to-end, verifying that the MCP-spawn → `startServer()` → event-capture flow works from zero state.
 
 ## Why this exists
 
@@ -10,7 +10,7 @@ The plugin auto-starts its Docker server container on first use via an MCP serve
 
 ```bash
 # Set the OAuth token (or put it in .env — the script sources it)
-export AGENTS_OBSERVE_TEST_CLAUDE_OAUTH_TOKEN=sk-ant-oat-...
+export OBSERVE_AI_TEST_CLAUDE_OAUTH_TOKEN=sk-ant-oat-...
 
 # Run the harness
 ./scripts/test-fresh-install.sh
@@ -22,15 +22,15 @@ The script builds the server image, saves it to a tarball, builds the test conta
 
 | Variable | Purpose |
 |---|---|
-| `AGENTS_OBSERVE_TEST_CLAUDE_OAUTH_TOKEN` | OAuth token for the `claude` CLI. The driver remaps this to `CLAUDE_CODE_OAUTH_TOKEN` when launching the test container. Keep it in a gitignored `.env` file — the driver auto-sources it. |
+| `OBSERVE_AI_TEST_CLAUDE_OAUTH_TOKEN` | OAuth token for the `claude` CLI. The driver remaps this to `CLAUDE_CODE_OAUTH_TOKEN` when launching the test container. Keep it in a gitignored `.env` file — the driver auto-sources it. |
 
 ## What the harness verifies
 
 Four checks run after `claude` exits:
 
-1. **Inner container exists** — `docker ps -a` inside the test container shows a running `agents-observe` container. Hard check.
-2. **Server health** — `curl http://127.0.0.1:4981/api/health` returns 200 with `ok: true`. Hard check.
-3. **Events captured** — `curl http://127.0.0.1:4981/api/sessions/recent` returns at least one session. Hard check.
+1. **Inner container exists** — `docker ps -a` inside the test container shows a running `observe-ai` container. Hard check.
+2. **Server health** — `curl http://127.0.0.1:4990/api/health` returns 200 with `ok: true`. Hard check.
+3. **Events captured** — `curl http://127.0.0.1:4990/api/sessions/recent` returns at least one session. Hard check.
 4. **Error count in logs** — greps `ERROR` lines in `mcp.log` and `cli.log`. Soft check (reported, does not fail the run).
 
 The run exits 0 iff all three hard checks pass.
@@ -53,7 +53,7 @@ Read the diagnostic bundle from top to bottom:
 2. Did the server image load? (`Server image loaded successfully`.)
 3. Did `claude` run? (`claude exit code: 0` and some stdout.)
 4. Did the MCP server start? (`mcp.log` should show `Server started successfully`.)
-5. Is the server container running? (`docker ps -a` shows `agents-observe` Up.)
+5. Is the server container running? (`docker ps -a` shows `observe-ai` Up.)
 6. Did hooks reach the server? (`cli.log` — early hooks may show `ECONNREFUSED` if they fire before the server starts; later hooks should succeed.)
 
 The first PASS/FAIL that doesn't match what you expect is the bug.
@@ -67,5 +67,5 @@ The first PASS/FAIL that doesn't match what you expect is the bug.
 | `test/fresh-install/entrypoint.sh` | Orchestrates dockerd + claude + verification inside the container |
 | `test/fresh-install/README.md` | This file |
 | `.dockerignore` | Keeps the build context small |
-| `hooks/scripts/lib/config.mjs` | Exposes `testSkipPull` from `AGENTS_OBSERVE_TEST_SKIP_PULL` |
+| `hooks/scripts/lib/config.mjs` | Exposes `testSkipPull` from `OBSERVE_AI_TEST_SKIP_PULL` |
 | `hooks/scripts/lib/docker.mjs` | Honors `testSkipPull` in `startServer()` to bypass `docker pull` |

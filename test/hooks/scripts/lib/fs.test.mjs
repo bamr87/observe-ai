@@ -76,7 +76,7 @@ describe('validatePath', () => {
   })
 
   it('allows dot-prefixed paths', () => {
-    expect(validatePath('/home/user/.agents-observe')).toBe('/home/user/.agents-observe')
+    expect(validatePath('/home/user/.observe-ai')).toBe('/home/user/.observe-ai')
   })
 })
 
@@ -165,18 +165,18 @@ describe('ensureLocalDataDirs', () => {
 describe('resolvePluginDataDir', () => {
   it('returns pluginDataDir when it contains the plugin name', () => {
     const config = {
-      pluginDataDir: '/home/user/.claude/plugins/data/agents-observe',
-      pluginName: 'agents-observe',
+      pluginDataDir: '/home/user/.claude/plugins/data/observe-ai',
+      pluginName: 'observe-ai',
       homeDir: '/home/user',
       serverPortFileName: 'server-port',
     }
-    expect(resolvePluginDataDir(config)).toBe('/home/user/.claude/plugins/data/agents-observe')
+    expect(resolvePluginDataDir(config)).toBe('/home/user/.claude/plugins/data/observe-ai')
   })
 
   it('returns null when pluginDataDir points to wrong plugin and no port file exists', () => {
     const config = {
       pluginDataDir: '/home/user/.claude/plugins/data/some-other-plugin',
-      pluginName: 'agents-observe',
+      pluginName: 'observe-ai',
       homeDir: testDir,
       serverPortFileName: 'server-port',
     }
@@ -186,7 +186,7 @@ describe('resolvePluginDataDir', () => {
   it('returns null when pluginDataDir is undefined and no port file exists', () => {
     const config = {
       pluginDataDir: undefined,
-      pluginName: 'agents-observe',
+      pluginName: 'observe-ai',
       homeDir: testDir,
       serverPortFileName: 'server-port',
     }
@@ -196,7 +196,7 @@ describe('resolvePluginDataDir', () => {
   it('returns null when homeDir is empty', () => {
     const config = {
       pluginDataDir: undefined,
-      pluginName: 'agents-observe',
+      pluginName: 'observe-ai',
       homeDir: '',
       serverPortFileName: 'server-port',
     }
@@ -204,13 +204,13 @@ describe('resolvePluginDataDir', () => {
   })
 
   it('discovers inline plugin dir via server-port file', () => {
-    const inlineDir = join(testDir, '.claude/plugins/data/agents-observe-inline')
+    const inlineDir = join(testDir, '.claude/plugins/data/observe-ai-inline')
     mkdirSync(inlineDir, { recursive: true })
-    writeFileSync(join(inlineDir, 'server-port'), '4981')
+    writeFileSync(join(inlineDir, 'server-port'), '4990')
 
     const config = {
       pluginDataDir: '/wrong/plugin',
-      pluginName: 'agents-observe',
+      pluginName: 'observe-ai',
       homeDir: testDir,
       serverPortFileName: 'server-port',
     }
@@ -218,13 +218,13 @@ describe('resolvePluginDataDir', () => {
   })
 
   it('discovers bare plugin dir via server-port file', () => {
-    const bareDir = join(testDir, '.claude/plugins/data/agents-observe')
+    const bareDir = join(testDir, '.claude/plugins/data/observe-ai')
     mkdirSync(bareDir, { recursive: true })
-    writeFileSync(join(bareDir, 'server-port'), '4981')
+    writeFileSync(join(bareDir, 'server-port'), '4990')
 
     const config = {
       pluginDataDir: '/wrong/plugin',
-      pluginName: 'agents-observe',
+      pluginName: 'observe-ai',
       homeDir: testDir,
       serverPortFileName: 'server-port',
     }
@@ -232,16 +232,16 @@ describe('resolvePluginDataDir', () => {
   })
 
   it('prefers inline dir over bare dir when both exist', () => {
-    const inlineDir = join(testDir, '.claude/plugins/data/agents-observe-inline')
-    const bareDir = join(testDir, '.claude/plugins/data/agents-observe')
+    const inlineDir = join(testDir, '.claude/plugins/data/observe-ai-inline')
+    const bareDir = join(testDir, '.claude/plugins/data/observe-ai')
     mkdirSync(inlineDir, { recursive: true })
     mkdirSync(bareDir, { recursive: true })
-    writeFileSync(join(inlineDir, 'server-port'), '4981')
+    writeFileSync(join(inlineDir, 'server-port'), '4990')
     writeFileSync(join(bareDir, 'server-port'), '4982')
 
     const config = {
       pluginDataDir: '/wrong/plugin',
-      pluginName: 'agents-observe',
+      pluginName: 'observe-ai',
       homeDir: testDir,
       serverPortFileName: 'server-port',
     }
@@ -252,14 +252,14 @@ describe('resolvePluginDataDir', () => {
 describe('readServerPortFile', () => {
   it('reads port from file', () => {
     const portFile = join(testDir, 'server-port')
-    writeFileSync(portFile, '4981')
-    expect(readServerPortFile({ serverPortFile: portFile })).toBe('4981')
+    writeFileSync(portFile, '4990')
+    expect(readServerPortFile({ serverPortFile: portFile })).toBe('4990')
   })
 
   it('trims whitespace from port', () => {
     const portFile = join(testDir, 'server-port')
-    writeFileSync(portFile, '  4981\n')
-    expect(readServerPortFile({ serverPortFile: portFile })).toBe('4981')
+    writeFileSync(portFile, '  4990\n')
+    expect(readServerPortFile({ serverPortFile: portFile })).toBe('4990')
   })
 
   it('returns null when file does not exist', () => {
@@ -276,8 +276,8 @@ describe('readServerPortFile', () => {
 describe('saveServerPortFile', () => {
   it('writes port to file', () => {
     const portFile = join(testDir, 'server-port')
-    saveServerPortFile({ serverPortFile: portFile }, 4981)
-    expect(readFileSync(portFile, 'utf8')).toBe('4981')
+    saveServerPortFile({ serverPortFile: portFile }, 4990)
+    expect(readFileSync(portFile, 'utf8')).toBe('4990')
   })
 
   it('converts port number to string', () => {
@@ -297,7 +297,7 @@ describe('saveServerPortFile', () => {
 describe('removeServerPortFile', () => {
   it('removes existing port file', () => {
     const portFile = join(testDir, 'server-port')
-    writeFileSync(portFile, '4981')
+    writeFileSync(portFile, '4990')
     removeServerPortFile({ serverPortFile: portFile })
     expect(existsSync(portFile)).toBe(false)
   })

@@ -17,7 +17,7 @@ export function buildEnv(config) {
  * Codex does NOT have Claude's UserPromptSubmit/SessionEnd hooks, so we
  * never set flags.clearsNotification or flags.stopsSession. Notification
  * opt-in is handled by the default lib via
- * AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS. If future Codex versions add
+ * OBSERVE_AI_NOTIFICATION_ON_EVENTS. If future Codex versions add
  * equivalent semantic events, set the flags here.
  *
  * @param {object} config

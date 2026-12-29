@@ -3,7 +3,7 @@
 /**
  * Starts the API server & dashboard UI locally instead of in docker
  *
- * Set AGENTS_OBSERVE_RUNTIME=local|dev in env or claude settings.json to enable auto start to use this script
+ * Set OBSERVE_AI_RUNTIME=local|dev in env or claude settings.json to enable auto start to use this script
  * Reads all config from hooks/scripts/lib/config.mjs (central source of truth).
  *
  * Modes:

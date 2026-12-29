@@ -39,7 +39,7 @@ COPY VERSION /app/VERSION
 # Copy CHANGELOG for /api/changelog endpoint
 COPY CHANGELOG.md /app/CHANGELOG.md
 
-EXPOSE 4981
+EXPOSE 4990
 
 WORKDIR /app/server
 CMD ["npx", "tsx", "src/index.ts"]

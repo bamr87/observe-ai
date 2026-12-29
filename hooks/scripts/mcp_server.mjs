@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // hooks/scripts/mcp_server.mjs
-// MCP stdio server for Agents Observe plugin.
+// MCP stdio server for Observe AI plugin.
 // Starts Docker container, then responds to MCP JSON-RPC protocol.
 
 import { createInterface } from 'node:readline'
@@ -90,7 +90,7 @@ function handleMessage(msg) {
         protocolVersion: msg.params?.protocolVersion || '2024-11-05',
         capabilities: {},
         serverInfo: {
-          name: 'agents-observe',
+          name: 'observe-ai',
           version: config.expectedVersion || '0.0.0',
         },
       },

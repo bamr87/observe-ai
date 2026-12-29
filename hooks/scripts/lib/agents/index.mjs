@@ -14,7 +14,7 @@ export const AGENT_LIBS = {
 
 /**
  * Default list of hook events that mark the session as awaiting-user
- * when AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS is unset.
+ * when OBSERVE_AI_NOTIFICATION_ON_EVENTS is unset.
  */
 export const DEFAULT_NOTIFICATION_EVENTS = ['Notification']
 

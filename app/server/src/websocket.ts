@@ -18,7 +18,7 @@ export function attachWebSocket(server: Server) {
     // Reject cross-origin browser connections. The event stream is
     // unauthenticated, so without this a page the user visits could open
     // ws://localhost and read the feed (CORS doesn't gate WebSockets). Uses
-    // the same allowlist as HTTP CORS (AGENTS_OBSERVE_CORS_ORIGINS). See
+    // the same allowlist as HTTP CORS (OBSERVE_AI_CORS_ORIGINS). See
     // GitHub issue #22.
     verifyClient: (info) => {
       const allowed = isWsOriginAllowed(info.origin, config.corsAllowedOrigins ?? [])

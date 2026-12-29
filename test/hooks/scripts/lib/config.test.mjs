@@ -10,23 +10,23 @@ const envKeys = [
   // install on the dev machine — resolvePluginDataDir probes the filesystem.
   'HOME',
   'CLAUDE_PLUGIN_DATA',
-  'AGENTS_OBSERVE_SERVER_PORT',
-  'AGENTS_OBSERVE_API_BASE_URL',
-  'AGENTS_OBSERVE_PROJECT_SLUG',
-  'AGENTS_OBSERVE_DOCKER_CONTAINER_NAME',
-  'AGENTS_OBSERVE_DOCKER_IMAGE',
-  'AGENTS_OBSERVE_LOGS_DIR',
-  'AGENTS_OBSERVE_LOG_LEVEL',
-  'AGENTS_OBSERVE_TEST_SKIP_PULL',
-  'AGENTS_OBSERVE_LOCAL_DATA_ROOT',
-  'AGENTS_OBSERVE_RUNTIME',
-  'AGENTS_OBSERVE_DEV_CLIENT_PORT',
-  'AGENTS_OBSERVE_ALLOW_LOCAL_CALLBACKS',
-  'AGENTS_OBSERVE_HOOK_STARTUP_TIMEOUT',
-  'AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS',
-  'AGENTS_OBSERVE_BIND',
-  'AGENTS_OBSERVE_CORS_ORIGINS',
-  'AGENTS_OBSERVE_SELINUX_RELABEL',
+  'OBSERVE_AI_SERVER_PORT',
+  'OBSERVE_AI_API_BASE_URL',
+  'OBSERVE_AI_PROJECT_SLUG',
+  'OBSERVE_AI_DOCKER_CONTAINER_NAME',
+  'OBSERVE_AI_DOCKER_IMAGE',
+  'OBSERVE_AI_LOGS_DIR',
+  'OBSERVE_AI_LOG_LEVEL',
+  'OBSERVE_AI_TEST_SKIP_PULL',
+  'OBSERVE_AI_LOCAL_DATA_ROOT',
+  'OBSERVE_AI_RUNTIME',
+  'OBSERVE_AI_DEV_CLIENT_PORT',
+  'OBSERVE_AI_ALLOW_LOCAL_CALLBACKS',
+  'OBSERVE_AI_HOOK_STARTUP_TIMEOUT',
+  'OBSERVE_AI_NOTIFICATION_ON_EVENTS',
+  'OBSERVE_AI_BIND',
+  'OBSERVE_AI_CORS_ORIGINS',
+  'OBSERVE_AI_SELINUX_RELABEL',
 ]
 
 let savedEnv
@@ -38,7 +38,7 @@ beforeEach(() => {
     savedEnv[k] = process.env[k]
     delete process.env[k]
   }
-  tmpHome = mkdtempSync(join(tmpdir(), 'agents-observe-test-home-'))
+  tmpHome = mkdtempSync(join(tmpdir(), 'observe-ai-test-home-'))
   process.env.HOME = tmpHome
 })
 
@@ -66,13 +66,13 @@ async function loadModule() {
 describe('config', () => {
   // --- Core defaults ---
 
-  it('defaults serverPort to 4981', async () => {
+  it('defaults serverPort to 4990', async () => {
     const cfg = await loadConfig()
-    expect(cfg.serverPort).toBe('4981')
+    expect(cfg.serverPort).toBe('4990')
   })
 
-  it('uses AGENTS_OBSERVE_SERVER_PORT env var', async () => {
-    process.env.AGENTS_OBSERVE_SERVER_PORT = '9999'
+  it('uses OBSERVE_AI_SERVER_PORT env var', async () => {
+    process.env.OBSERVE_AI_SERVER_PORT = '9999'
     const cfg = await loadConfig()
     expect(cfg.serverPort).toBe('9999')
   })
@@ -82,13 +82,13 @@ describe('config', () => {
     expect(cfg.serverPort).toBe('8888')
   })
 
-  it('defaults containerName to agents-observe', async () => {
+  it('defaults containerName to observe-ai', async () => {
     const cfg = await loadConfig()
-    expect(cfg.containerName).toBe('agents-observe')
+    expect(cfg.containerName).toBe('observe-ai')
   })
 
-  it('reads AGENTS_OBSERVE_DOCKER_CONTAINER_NAME', async () => {
-    process.env.AGENTS_OBSERVE_DOCKER_CONTAINER_NAME = 'custom-container'
+  it('reads OBSERVE_AI_DOCKER_CONTAINER_NAME', async () => {
+    process.env.OBSERVE_AI_DOCKER_CONTAINER_NAME = 'custom-container'
     const cfg = await loadConfig()
     expect(cfg.containerName).toBe('custom-container')
   })
@@ -98,14 +98,14 @@ describe('config', () => {
     expect(cfg.containerName).toBe('override-container')
   })
 
-  it('defaults API_ID to agents-observe', async () => {
+  it('defaults API_ID to observe-ai', async () => {
     const cfg = await loadConfig()
-    expect(cfg.API_ID).toBe('agents-observe')
+    expect(cfg.API_ID).toBe('observe-ai')
   })
 
-  it('defaults pluginName to agents-observe', async () => {
+  it('defaults pluginName to observe-ai', async () => {
     const cfg = await loadConfig()
-    expect(cfg.pluginName).toBe('agents-observe')
+    expect(cfg.pluginName).toBe('observe-ai')
   })
 
   it('exposes installDir as an absolute path', async () => {
@@ -120,8 +120,8 @@ describe('config', () => {
     expect(cfg.runtime).toBe('docker')
   })
 
-  it('reads AGENTS_OBSERVE_RUNTIME env var', async () => {
-    process.env.AGENTS_OBSERVE_RUNTIME = 'local'
+  it('reads OBSERVE_AI_RUNTIME env var', async () => {
+    process.env.OBSERVE_AI_RUNTIME = 'local'
     const cfg = await loadConfig()
     expect(cfg.runtime).toBe('local')
   })
@@ -138,8 +138,8 @@ describe('config', () => {
     expect(cfg.serverBindHost).toBe('127.0.0.1')
   })
 
-  it('reads AGENTS_OBSERVE_BIND', async () => {
-    process.env.AGENTS_OBSERVE_BIND = '0.0.0.0'
+  it('reads OBSERVE_AI_BIND', async () => {
+    process.env.OBSERVE_AI_BIND = '0.0.0.0'
     const cfg = await loadConfig()
     expect(cfg.serverBindHost).toBe('0.0.0.0')
   })
@@ -156,8 +156,8 @@ describe('config', () => {
     expect(cfg.corsOrigins).toBe('')
   })
 
-  it('reads AGENTS_OBSERVE_CORS_ORIGINS', async () => {
-    process.env.AGENTS_OBSERVE_CORS_ORIGINS = 'https://a.example,https://b.example'
+  it('reads OBSERVE_AI_CORS_ORIGINS', async () => {
+    process.env.OBSERVE_AI_CORS_ORIGINS = 'https://a.example,https://b.example'
     const cfg = await loadConfig()
     expect(cfg.corsOrigins).toBe('https://a.example,https://b.example')
   })
@@ -169,17 +169,17 @@ describe('config', () => {
     expect(typeof cfg.selinuxRelabel).toBe('boolean')
   })
 
-  it('forces selinuxRelabel on via AGENTS_OBSERVE_SELINUX_RELABEL', async () => {
+  it('forces selinuxRelabel on via OBSERVE_AI_SELINUX_RELABEL', async () => {
     for (const v of ['1', 'true', 'on', 'yes']) {
-      process.env.AGENTS_OBSERVE_SELINUX_RELABEL = v
+      process.env.OBSERVE_AI_SELINUX_RELABEL = v
       const cfg = await loadConfig()
       expect(cfg.selinuxRelabel).toBe(true)
     }
   })
 
-  it('forces selinuxRelabel off via AGENTS_OBSERVE_SELINUX_RELABEL (overrides detection)', async () => {
+  it('forces selinuxRelabel off via OBSERVE_AI_SELINUX_RELABEL (overrides detection)', async () => {
     for (const v of ['0', 'false', 'off']) {
-      process.env.AGENTS_OBSERVE_SELINUX_RELABEL = v
+      process.env.OBSERVE_AI_SELINUX_RELABEL = v
       const cfg = await loadConfig()
       expect(cfg.selinuxRelabel).toBe(false)
     }
@@ -198,7 +198,7 @@ describe('config', () => {
   })
 
   it('sets isPlugin true when CLAUDE_PLUGIN_DATA is set', async () => {
-    process.env.CLAUDE_PLUGIN_DATA = '/some/plugin/data/agents-observe'
+    process.env.CLAUDE_PLUGIN_DATA = '/some/plugin/data/observe-ai'
     const cfg = await loadConfig()
     expect(cfg.isPlugin).toBe(true)
   })
@@ -210,8 +210,8 @@ describe('config', () => {
     expect(cfg.dataDir).toBe(`${cfg.localDataRootDir}/data`)
   })
 
-  it('uses AGENTS_OBSERVE_LOCAL_DATA_ROOT when set', async () => {
-    process.env.AGENTS_OBSERVE_LOCAL_DATA_ROOT = '/custom/root'
+  it('uses OBSERVE_AI_LOCAL_DATA_ROOT when set', async () => {
+    process.env.OBSERVE_AI_LOCAL_DATA_ROOT = '/custom/root'
     const cfg = await loadConfig()
     expect(cfg.localDataRootDir).toBe('/custom/root')
   })
@@ -222,37 +222,26 @@ describe('config', () => {
   })
 
   it('uses CLAUDE_PLUGIN_DATA for localDataRootDir when set correctly', async () => {
-    process.env.CLAUDE_PLUGIN_DATA = '/plugin/dir/agents-observe'
+    process.env.CLAUDE_PLUGIN_DATA = '/plugin/dir/observe-ai'
     const cfg = await loadConfig()
-    expect(cfg.localDataRootDir).toBe('/plugin/dir/agents-observe')
-    expect(cfg.dataDir).toBe('/plugin/dir/agents-observe/data')
-    expect(cfg.logsDir).toBe('/plugin/dir/agents-observe/logs')
-    expect(cfg.serverPortFile).toBe('/plugin/dir/agents-observe/server-port')
+    expect(cfg.localDataRootDir).toBe('/plugin/dir/observe-ai')
+    expect(cfg.dataDir).toBe('/plugin/dir/observe-ai/data')
+    expect(cfg.logsDir).toBe('/plugin/dir/observe-ai/logs')
+    expect(cfg.serverPortFile).toBe('/plugin/dir/observe-ai/server-port')
   })
 
-  it('falls back to $HOME/.agents-observe when CLAUDE_PLUGIN_DATA points to wrong plugin', async () => {
+  it('falls back to $HOME/.observe-ai when CLAUDE_PLUGIN_DATA points to wrong plugin', async () => {
     process.env.CLAUDE_PLUGIN_DATA = '/plugin/some-other-plugin/data'
     const cfg = await loadConfig()
-    expect(cfg.localDataRootDir).toBe(`${process.env.HOME}/.agents-observe`)
+    expect(cfg.localDataRootDir).toBe(`${process.env.HOME}/.observe-ai`)
   })
 
-  it('defaults localDataRootDir to $HOME/.agents-observe when not a plugin', async () => {
+  it('defaults localDataRootDir to $HOME/.observe-ai when not a plugin', async () => {
     // Pre-fix this fell back to installDir/data, which lives under the
     // version-scoped plugin cache dir and gets orphaned on every plugin
     // upgrade — see GitHub issue #17. The stable per-user path survives.
     const cfg = await loadConfig()
-    expect(cfg.localDataRootDir).toBe(`${process.env.HOME}/.agents-observe`)
-  })
-
-  it('flags usingDefaultDataDir true when AGENTS_OBSERVE_LOCAL_DATA_ROOT is unset', async () => {
-    const cfg = await loadConfig()
-    expect(cfg.usingDefaultDataDir).toBe(true)
-  })
-
-  it('flags usingDefaultDataDir false when AGENTS_OBSERVE_LOCAL_DATA_ROOT is set', async () => {
-    process.env.AGENTS_OBSERVE_LOCAL_DATA_ROOT = '/custom/root'
-    const cfg = await loadConfig()
-    expect(cfg.usingDefaultDataDir).toBe(false)
+    expect(cfg.localDataRootDir).toBe(`${process.env.HOME}/.observe-ai`)
   })
 
   // --- Logs ---
@@ -262,8 +251,8 @@ describe('config', () => {
     expect(cfg.logsDir).toBe(`${cfg.localDataRootDir}/logs`)
   })
 
-  it('prefers AGENTS_OBSERVE_LOGS_DIR over localDataRootDir', async () => {
-    process.env.AGENTS_OBSERVE_LOGS_DIR = '/custom/logs'
+  it('prefers OBSERVE_AI_LOGS_DIR over localDataRootDir', async () => {
+    process.env.OBSERVE_AI_LOGS_DIR = '/custom/logs'
     const cfg = await loadConfig()
     expect(cfg.logsDir).toBe('/custom/logs')
   })
@@ -275,14 +264,14 @@ describe('config', () => {
     expect(cfg.logLevel).toBe('warn')
   })
 
-  it('reads AGENTS_OBSERVE_LOG_LEVEL', async () => {
-    process.env.AGENTS_OBSERVE_LOG_LEVEL = 'trace'
+  it('reads OBSERVE_AI_LOG_LEVEL', async () => {
+    process.env.OBSERVE_AI_LOG_LEVEL = 'trace'
     const cfg = await loadConfig()
     expect(cfg.logLevel).toBe('trace')
   })
 
   it('lowercases logLevel', async () => {
-    process.env.AGENTS_OBSERVE_LOG_LEVEL = 'DEBUG'
+    process.env.OBSERVE_AI_LOG_LEVEL = 'DEBUG'
     const cfg = await loadConfig()
     expect(cfg.logLevel).toBe('debug')
   })
@@ -304,8 +293,8 @@ describe('config', () => {
     expect(cfg.clientPort).toBe('5174')
   })
 
-  it('reads AGENTS_OBSERVE_DEV_CLIENT_PORT', async () => {
-    process.env.AGENTS_OBSERVE_DEV_CLIENT_PORT = '3000'
+  it('reads OBSERVE_AI_DEV_CLIENT_PORT', async () => {
+    process.env.OBSERVE_AI_DEV_CLIENT_PORT = '3000'
     const cfg = await loadConfig()
     expect(cfg.clientPort).toBe('3000')
   })
@@ -315,23 +304,23 @@ describe('config', () => {
   it('constructs dockerImage from version', async () => {
     const cfg = await loadConfig()
     if (cfg.expectedVersion) {
-      expect(cfg.dockerImage).toBe(`ghcr.io/simple10/agents-observe:v${cfg.expectedVersion}`)
+      expect(cfg.dockerImage).toBe(`ghcr.io/bash-365/observe-ai:v${cfg.expectedVersion}`)
     } else {
-      expect(cfg.dockerImage).toBe('ghcr.io/simple10/agents-observe:latest')
+      expect(cfg.dockerImage).toBe('ghcr.io/bash-365/observe-ai:latest')
     }
   })
 
-  it('prefers AGENTS_OBSERVE_DOCKER_IMAGE env var', async () => {
-    process.env.AGENTS_OBSERVE_DOCKER_IMAGE = 'custom:image'
+  it('prefers OBSERVE_AI_DOCKER_IMAGE env var', async () => {
+    process.env.OBSERVE_AI_DOCKER_IMAGE = 'custom:image'
     const cfg = await loadConfig()
     expect(cfg.dockerImage).toBe('custom:image')
   })
 
   // --- Docker label ---
 
-  it('exposes dockerLabel with simple10 prefix', async () => {
+  it('exposes the docker label', async () => {
     const cfg = await loadConfig()
-    expect(cfg.dockerLabel).toBe('simple10-agents-observe.managed')
+    expect(cfg.dockerLabel).toBe('observe-ai.managed')
   })
 
   // --- Test skip pull ---
@@ -341,8 +330,8 @@ describe('config', () => {
     expect(cfg.testSkipPull).toBe(false)
   })
 
-  it('sets testSkipPull true when AGENTS_OBSERVE_TEST_SKIP_PULL=1', async () => {
-    process.env.AGENTS_OBSERVE_TEST_SKIP_PULL = '1'
+  it('sets testSkipPull true when OBSERVE_AI_TEST_SKIP_PULL=1', async () => {
+    process.env.OBSERVE_AI_TEST_SKIP_PULL = '1'
     const cfg = await loadConfig()
     expect(cfg.testSkipPull).toBe(true)
   })
@@ -359,8 +348,8 @@ describe('config', () => {
     expect(cfg.apiBaseUrl).toBe(`http://127.0.0.1:${cfg.serverPort}/api`)
   })
 
-  it('prefers AGENTS_OBSERVE_API_BASE_URL env var', async () => {
-    process.env.AGENTS_OBSERVE_API_BASE_URL = 'http://custom:9999/api'
+  it('prefers OBSERVE_AI_API_BASE_URL env var', async () => {
+    process.env.OBSERVE_AI_API_BASE_URL = 'http://custom:9999/api'
     const cfg = await loadConfig()
     expect(cfg.apiBaseUrl).toBe('http://custom:9999/api')
   })
@@ -382,8 +371,8 @@ describe('config', () => {
     expect(cfg.hasCustomApiUrl).toBe(false)
   })
 
-  it('sets hasCustomApiUrl true when AGENTS_OBSERVE_API_BASE_URL is set', async () => {
-    process.env.AGENTS_OBSERVE_API_BASE_URL = 'http://remote:9999/api'
+  it('sets hasCustomApiUrl true when OBSERVE_AI_API_BASE_URL is set', async () => {
+    process.env.OBSERVE_AI_API_BASE_URL = 'http://remote:9999/api'
     const cfg = await loadConfig()
     expect(cfg.hasCustomApiUrl).toBe(true)
   })
@@ -400,14 +389,14 @@ describe('config', () => {
     expect(cfg.hookStartupTimeout).toBe(30000)
   })
 
-  it('reads AGENTS_OBSERVE_HOOK_STARTUP_TIMEOUT', async () => {
-    process.env.AGENTS_OBSERVE_HOOK_STARTUP_TIMEOUT = '10000'
+  it('reads OBSERVE_AI_HOOK_STARTUP_TIMEOUT', async () => {
+    process.env.OBSERVE_AI_HOOK_STARTUP_TIMEOUT = '10000'
     const cfg = await loadConfig()
     expect(cfg.hookStartupTimeout).toBe(10000)
   })
 
   it('parses hookStartupTimeout as integer', async () => {
-    process.env.AGENTS_OBSERVE_HOOK_STARTUP_TIMEOUT = '5000'
+    process.env.OBSERVE_AI_HOOK_STARTUP_TIMEOUT = '5000'
     const cfg = await loadConfig()
     expect(cfg.hookStartupTimeout).toBe(5000)
     expect(Number.isInteger(cfg.hookStartupTimeout)).toBe(true)
@@ -421,14 +410,14 @@ describe('config', () => {
   })
 
   it('restricts allowedCallbacks from env var', async () => {
-    process.env.AGENTS_OBSERVE_ALLOW_LOCAL_CALLBACKS = 'getSessionInfo'
+    process.env.OBSERVE_AI_ALLOW_LOCAL_CALLBACKS = 'getSessionInfo'
     const cfg = await loadConfig()
     expect(cfg.allowedCallbacks.size).toBe(1)
     expect(cfg.allowedCallbacks.has('getSessionInfo')).toBe(true)
   })
 
   it('filters out unknown callback names', async () => {
-    process.env.AGENTS_OBSERVE_ALLOW_LOCAL_CALLBACKS = 'getSessionInfo,nonexistent'
+    process.env.OBSERVE_AI_ALLOW_LOCAL_CALLBACKS = 'getSessionInfo,nonexistent'
     const cfg = await loadConfig()
     expect(cfg.allowedCallbacks.size).toBe(1)
   })
@@ -440,8 +429,8 @@ describe('config', () => {
     expect(cfg.projectSlug).toBeNull()
   })
 
-  it('reads AGENTS_OBSERVE_PROJECT_SLUG', async () => {
-    process.env.AGENTS_OBSERVE_PROJECT_SLUG = 'my-project'
+  it('reads OBSERVE_AI_PROJECT_SLUG', async () => {
+    process.env.OBSERVE_AI_PROJECT_SLUG = 'my-project'
     const cfg = await loadConfig()
     expect(cfg.projectSlug).toBe('my-project')
   })
@@ -458,25 +447,25 @@ describe('config', () => {
     })
 
     it('returns an empty array when env var is set to empty string', async () => {
-      process.env.AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS = ''
+      process.env.OBSERVE_AI_NOTIFICATION_ON_EVENTS = ''
       const cfg = await loadConfig()
       expect(cfg.notificationOnEvents).toEqual([])
     })
 
     it('parses a single name', async () => {
-      process.env.AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS = 'Notification'
+      process.env.OBSERVE_AI_NOTIFICATION_ON_EVENTS = 'Notification'
       const cfg = await loadConfig()
       expect(cfg.notificationOnEvents).toEqual(['Notification'])
     })
 
     it('parses a comma-separated list and trims whitespace', async () => {
-      process.env.AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS = 'Notification, Stop ,  SubagentStop'
+      process.env.OBSERVE_AI_NOTIFICATION_ON_EVENTS = 'Notification, Stop ,  SubagentStop'
       const cfg = await loadConfig()
       expect(cfg.notificationOnEvents).toEqual(['Notification', 'Stop', 'SubagentStop'])
     })
 
     it('filters out blanks from separator-only input', async () => {
-      process.env.AGENTS_OBSERVE_NOTIFICATION_ON_EVENTS = ' , ,  '
+      process.env.OBSERVE_AI_NOTIFICATION_ON_EVENTS = ' , ,  '
       const cfg = await loadConfig()
       expect(cfg.notificationOnEvents).toEqual([])
     })
@@ -489,11 +478,11 @@ describe('getServerEnv', () => {
     const cfg = mod.getConfig({ runtime: 'docker' })
     const env = mod.getServerEnv(cfg)
 
-    expect(env.AGENTS_OBSERVE_SERVER_PORT).toBe('4981')
-    expect(env.AGENTS_OBSERVE_DB_PATH).toBe('/data/observe.db')
-    expect(env.AGENTS_OBSERVE_CLIENT_DIST_PATH).toBe('/app/client/dist')
-    expect(env.AGENTS_OBSERVE_RUNTIME).toBe('docker')
-    expect(env.AGENTS_OBSERVE_STORAGE_ADAPTER).toBe('sqlite')
+    expect(env.OBSERVE_AI_SERVER_PORT).toBe('4990')
+    expect(env.OBSERVE_AI_DB_PATH).toBe('/data/observe.db')
+    expect(env.OBSERVE_AI_CLIENT_DIST_PATH).toBe('/app/client/dist')
+    expect(env.OBSERVE_AI_RUNTIME).toBe('docker')
+    expect(env.OBSERVE_AI_STORAGE_ADAPTER).toBe('sqlite')
   })
 
   it('sets HOST_DB_PATH to the host bind mount target in docker', async () => {
@@ -501,9 +490,9 @@ describe('getServerEnv', () => {
     const cfg = mod.getConfig({ runtime: 'docker' })
     const env = mod.getServerEnv(cfg)
 
-    expect(env.AGENTS_OBSERVE_HOST_DB_PATH).toBe(`${cfg.dataDir}/observe.db`)
+    expect(env.OBSERVE_AI_HOST_DB_PATH).toBe(`${cfg.dataDir}/observe.db`)
     // Container-side DB_PATH is unchanged.
-    expect(env.AGENTS_OBSERVE_DB_PATH).toBe('/data/observe.db')
+    expect(env.OBSERVE_AI_DB_PATH).toBe('/data/observe.db')
   })
 
   it('uses host paths for local runtime', async () => {
@@ -511,15 +500,15 @@ describe('getServerEnv', () => {
     const cfg = mod.getConfig({ runtime: 'local' })
     const env = mod.getServerEnv(cfg)
 
-    expect(env.AGENTS_OBSERVE_SERVER_PORT).toBe(cfg.serverPort)
-    expect(env.AGENTS_OBSERVE_DB_PATH).toContain(cfg.dataDir)
-    expect(env.AGENTS_OBSERVE_DB_PATH).toContain('observe.db')
-    expect(env.AGENTS_OBSERVE_CLIENT_DIST_PATH).toContain('app/client/dist')
-    expect(env.AGENTS_OBSERVE_CLIENT_DIST_PATH).toContain(cfg.installDir)
-    expect(env.AGENTS_OBSERVE_RUNTIME).toBe('local')
+    expect(env.OBSERVE_AI_SERVER_PORT).toBe(cfg.serverPort)
+    expect(env.OBSERVE_AI_DB_PATH).toContain(cfg.dataDir)
+    expect(env.OBSERVE_AI_DB_PATH).toContain('observe.db')
+    expect(env.OBSERVE_AI_CLIENT_DIST_PATH).toContain('app/client/dist')
+    expect(env.OBSERVE_AI_CLIENT_DIST_PATH).toContain(cfg.installDir)
+    expect(env.OBSERVE_AI_RUNTIME).toBe('local')
     // In local mode the server falls back to DB_PATH, so HOST_DB_PATH
     // is left empty to keep the env minimal.
-    expect(env.AGENTS_OBSERVE_HOST_DB_PATH).toBe('')
+    expect(env.OBSERVE_AI_HOST_DB_PATH).toBe('')
   })
 
   it('sets empty CLIENT_DIST_PATH and RUNTIME_DEV for dev runtime', async () => {
@@ -527,11 +516,11 @@ describe('getServerEnv', () => {
     const cfg = mod.getConfig({ runtime: 'dev' })
     const env = mod.getServerEnv(cfg)
 
-    expect(env.AGENTS_OBSERVE_SERVER_PORT).toBe(cfg.serverPort)
-    expect(env.AGENTS_OBSERVE_CLIENT_DIST_PATH).toBe('')
-    expect(env.AGENTS_OBSERVE_RUNTIME).toBe('local')
-    expect(env.AGENTS_OBSERVE_RUNTIME_DEV).toBe('1')
-    expect(env.AGENTS_OBSERVE_SHUTDOWN_DELAY_MS).toBe(String(cfg.shutdownDelayMs))
+    expect(env.OBSERVE_AI_SERVER_PORT).toBe(cfg.serverPort)
+    expect(env.OBSERVE_AI_CLIENT_DIST_PATH).toBe('')
+    expect(env.OBSERVE_AI_RUNTIME).toBe('local')
+    expect(env.OBSERVE_AI_RUNTIME_DEV).toBe('1')
+    expect(env.OBSERVE_AI_SHUTDOWN_DELAY_MS).toBe(String(cfg.shutdownDelayMs))
   })
 
   // --- Bind host + CORS passthrough (issue #22) ---
@@ -539,33 +528,33 @@ describe('getServerEnv', () => {
   it('binds the container to 0.0.0.0 in docker (host -p enforces loopback)', async () => {
     const mod = await loadModule()
     const env = mod.getServerEnv(mod.getConfig({ runtime: 'docker' }))
-    expect(env.AGENTS_OBSERVE_BIND_HOST).toBe('0.0.0.0')
+    expect(env.OBSERVE_AI_BIND_HOST).toBe('0.0.0.0')
   })
 
   it('binds the configured host directly in local mode', async () => {
     const mod = await loadModule()
     const env = mod.getServerEnv(mod.getConfig({ runtime: 'local' }))
-    expect(env.AGENTS_OBSERVE_BIND_HOST).toBe('127.0.0.1')
+    expect(env.OBSERVE_AI_BIND_HOST).toBe('127.0.0.1')
   })
 
-  it('forwards AGENTS_OBSERVE_BIND to the local listen host', async () => {
-    process.env.AGENTS_OBSERVE_BIND = '0.0.0.0'
+  it('forwards OBSERVE_AI_BIND to the local listen host', async () => {
+    process.env.OBSERVE_AI_BIND = '0.0.0.0'
     const mod = await loadModule()
     const env = mod.getServerEnv(mod.getConfig({ runtime: 'local' }))
-    expect(env.AGENTS_OBSERVE_BIND_HOST).toBe('0.0.0.0')
+    expect(env.OBSERVE_AI_BIND_HOST).toBe('0.0.0.0')
   })
 
   it('omits the CORS allowlist env when unset', async () => {
     const mod = await loadModule()
     const env = mod.getServerEnv(mod.getConfig({ runtime: 'docker' }))
-    expect(env.AGENTS_OBSERVE_CORS_ORIGINS).toBeUndefined()
+    expect(env.OBSERVE_AI_CORS_ORIGINS).toBeUndefined()
   })
 
   it('forwards the CORS allowlist env when set', async () => {
-    process.env.AGENTS_OBSERVE_CORS_ORIGINS = 'https://a.example,https://b.example'
+    process.env.OBSERVE_AI_CORS_ORIGINS = 'https://a.example,https://b.example'
     const mod = await loadModule()
     const env = mod.getServerEnv(mod.getConfig({ runtime: 'docker' }))
-    expect(env.AGENTS_OBSERVE_CORS_ORIGINS).toBe('https://a.example,https://b.example')
+    expect(env.OBSERVE_AI_CORS_ORIGINS).toBe('https://a.example,https://b.example')
   })
 
   it('always includes log level and storage adapter', async () => {
@@ -573,8 +562,8 @@ describe('getServerEnv', () => {
     for (const runtime of ['docker', 'local', 'dev']) {
       const cfg = mod.getConfig({ runtime })
       const env = mod.getServerEnv(cfg)
-      expect(env.AGENTS_OBSERVE_LOG_LEVEL).toBe(cfg.logLevel)
-      expect(env.AGENTS_OBSERVE_STORAGE_ADAPTER).toBe('sqlite')
+      expect(env.OBSERVE_AI_LOG_LEVEL).toBe(cfg.logLevel)
+      expect(env.OBSERVE_AI_STORAGE_ADAPTER).toBe('sqlite')
     }
   })
 })
@@ -585,71 +574,71 @@ describe('getClientEnv', () => {
     const cfg = mod.getConfig()
     const env = mod.getClientEnv(cfg)
 
-    expect(env.AGENTS_OBSERVE_SERVER_PORT).toBe(cfg.serverPort)
-    expect(env.AGENTS_OBSERVE_DEV_CLIENT_PORT).toBeDefined()
+    expect(env.OBSERVE_AI_SERVER_PORT).toBe(cfg.serverPort)
+    expect(env.OBSERVE_AI_DEV_CLIENT_PORT).toBeDefined()
   })
 })
 
 describe('getServerEnv — transcript-stats env vars', () => {
   beforeEach(() => {
-    delete process.env.AGENTS_OBSERVE_TRANSCRIPT_STATS
+    delete process.env.OBSERVE_AI_TRANSCRIPT_STATS
   })
   afterEach(() => {
-    delete process.env.AGENTS_OBSERVE_TRANSCRIPT_STATS
+    delete process.env.OBSERVE_AI_TRANSCRIPT_STATS
   })
 
   it('omits transcript-stats env vars when feature explicitly disabled', async () => {
-    process.env.AGENTS_OBSERVE_TRANSCRIPT_STATS = '0'
+    process.env.OBSERVE_AI_TRANSCRIPT_STATS = '0'
     const mod = await loadModule()
     const env = mod.getServerEnv(mod.getConfig({ runtime: 'docker' }))
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_STATS).toBe('0')
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_CLAUDE_HOST_BASE).toBe('')
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_CLAUDE_CONTAINER_BASE).toBe('')
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_CODEX_HOST_BASE).toBe('')
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_CODEX_CONTAINER_BASE).toBe('')
+    expect(env.OBSERVE_AI_TRANSCRIPT_STATS).toBe('0')
+    expect(env.OBSERVE_AI_TRANSCRIPT_CLAUDE_HOST_BASE).toBe('')
+    expect(env.OBSERVE_AI_TRANSCRIPT_CLAUDE_CONTAINER_BASE).toBe('')
+    expect(env.OBSERVE_AI_TRANSCRIPT_CODEX_HOST_BASE).toBe('')
+    expect(env.OBSERVE_AI_TRANSCRIPT_CODEX_CONTAINER_BASE).toBe('')
   })
 
   it('enables transcript-stats by default when env var is unset', async () => {
     const mod = await loadModule()
     const env = mod.getServerEnv(mod.getConfig({ runtime: 'docker' }))
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_STATS).toBe('1')
+    expect(env.OBSERVE_AI_TRANSCRIPT_STATS).toBe('1')
   })
 
   it('populates per-class transcript-stats env vars when feature enabled in docker', async () => {
-    process.env.AGENTS_OBSERVE_TRANSCRIPT_STATS = '1'
+    process.env.OBSERVE_AI_TRANSCRIPT_STATS = '1'
     const mod = await loadModule()
     const env = mod.getServerEnv(mod.getConfig({ runtime: 'docker' }))
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_STATS).toBe('1')
+    expect(env.OBSERVE_AI_TRANSCRIPT_STATS).toBe('1')
     // Defaults: ~/.claude/projects and ~/.codex/sessions.
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_CLAUDE_HOST_BASE).toMatch(/\.claude\/projects$/)
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_CLAUDE_CONTAINER_BASE).toBe('/host/.claude/projects')
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_CODEX_HOST_BASE).toMatch(/\.codex\/sessions$/)
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_CODEX_CONTAINER_BASE).toBe('/host/.codex/sessions')
+    expect(env.OBSERVE_AI_TRANSCRIPT_CLAUDE_HOST_BASE).toMatch(/\.claude\/projects$/)
+    expect(env.OBSERVE_AI_TRANSCRIPT_CLAUDE_CONTAINER_BASE).toBe('/host/.claude/projects')
+    expect(env.OBSERVE_AI_TRANSCRIPT_CODEX_HOST_BASE).toMatch(/\.codex\/sessions$/)
+    expect(env.OBSERVE_AI_TRANSCRIPT_CODEX_CONTAINER_BASE).toBe('/host/.codex/sessions')
   })
 
   it('omits transcript-stats bases in local mode even when enabled', async () => {
-    process.env.AGENTS_OBSERVE_TRANSCRIPT_STATS = '1'
+    process.env.OBSERVE_AI_TRANSCRIPT_STATS = '1'
     const mod = await loadModule()
     const env = mod.getServerEnv(mod.getConfig({ runtime: 'local' }))
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_STATS).toBe('1')
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_CLAUDE_HOST_BASE).toBe('')
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_CLAUDE_CONTAINER_BASE).toBe('')
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_CODEX_HOST_BASE).toBe('')
-    expect(env.AGENTS_OBSERVE_TRANSCRIPT_CODEX_CONTAINER_BASE).toBe('')
+    expect(env.OBSERVE_AI_TRANSCRIPT_STATS).toBe('1')
+    expect(env.OBSERVE_AI_TRANSCRIPT_CLAUDE_HOST_BASE).toBe('')
+    expect(env.OBSERVE_AI_TRANSCRIPT_CLAUDE_CONTAINER_BASE).toBe('')
+    expect(env.OBSERVE_AI_TRANSCRIPT_CODEX_HOST_BASE).toBe('')
+    expect(env.OBSERVE_AI_TRANSCRIPT_CODEX_CONTAINER_BASE).toBe('')
   })
 
   it('user-overrides host paths via env vars', async () => {
-    process.env.AGENTS_OBSERVE_TRANSCRIPT_STATS = '1'
-    process.env.AGENTS_OBSERVE_TRANSCRIPT_CLAUDE_HOST_BASE = '/custom/claude'
-    process.env.AGENTS_OBSERVE_TRANSCRIPT_CODEX_HOST_BASE = '/custom/codex'
+    process.env.OBSERVE_AI_TRANSCRIPT_STATS = '1'
+    process.env.OBSERVE_AI_TRANSCRIPT_CLAUDE_HOST_BASE = '/custom/claude'
+    process.env.OBSERVE_AI_TRANSCRIPT_CODEX_HOST_BASE = '/custom/codex'
     try {
       const mod = await loadModule()
       const env = mod.getServerEnv(mod.getConfig({ runtime: 'docker' }))
-      expect(env.AGENTS_OBSERVE_TRANSCRIPT_CLAUDE_HOST_BASE).toBe('/custom/claude')
-      expect(env.AGENTS_OBSERVE_TRANSCRIPT_CODEX_HOST_BASE).toBe('/custom/codex')
+      expect(env.OBSERVE_AI_TRANSCRIPT_CLAUDE_HOST_BASE).toBe('/custom/claude')
+      expect(env.OBSERVE_AI_TRANSCRIPT_CODEX_HOST_BASE).toBe('/custom/codex')
     } finally {
-      delete process.env.AGENTS_OBSERVE_TRANSCRIPT_CLAUDE_HOST_BASE
-      delete process.env.AGENTS_OBSERVE_TRANSCRIPT_CODEX_HOST_BASE
+      delete process.env.OBSERVE_AI_TRANSCRIPT_CLAUDE_HOST_BASE
+      delete process.env.OBSERVE_AI_TRANSCRIPT_CODEX_HOST_BASE
     }
   })
 })

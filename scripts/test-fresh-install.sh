@@ -2,21 +2,21 @@
 # scripts/test-fresh-install.sh
 # Fresh install test harness — host-side driver.
 #
-# Builds the agents-observe server image, saves it to a tarball, builds
+# Builds the observe-ai server image, saves it to a tarball, builds
 # the test container, and runs the test container with the tarball
 # mounted. The test container starts a nested dockerd, loads the tarball,
 # runs the real claude CLI against the plugin, and verifies the fresh
 # install startup path end-to-end.
 #
 # Required env:
-#   AGENTS_OBSERVE_TEST_CLAUDE_OAUTH_TOKEN — OAuth token for the claude CLI
+#   OBSERVE_AI_TEST_CLAUDE_OAUTH_TOKEN — OAuth token for the claude CLI
 #   (can be set in .env at the repo root — this script sources it)
 #
 # Usage:
 #   ./scripts/test-fresh-install.sh [--skip-build] [--skip-ui-check]
 #
 # Flags:
-#   --skip-build     Skip building the server image (reuse agents-observe:local).
+#   --skip-build     Skip building the server image (reuse observe-ai:local).
 #                    Useful when called from release.sh which already built it.
 #   --skip-ui-check  Skip the manual UI verification step.
 
@@ -55,55 +55,55 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ -z "${AGENTS_OBSERVE_TEST_CLAUDE_OAUTH_TOKEN:-}" ]; then
-  echo "ERROR: AGENTS_OBSERVE_TEST_CLAUDE_OAUTH_TOKEN is not set" >&2
+if [ -z "${OBSERVE_AI_TEST_CLAUDE_OAUTH_TOKEN:-}" ]; then
+  echo "ERROR: OBSERVE_AI_TEST_CLAUDE_OAUTH_TOKEN is not set" >&2
   echo "" >&2
   echo "This env var holds the OAuth token used to authenticate the claude" >&2
   echo "CLI inside the test container. Set it in .env (gitignored) or" >&2
   echo "export it in your shell:" >&2
-  echo "  export AGENTS_OBSERVE_TEST_CLAUDE_OAUTH_TOKEN=sk-ant-oat-..." >&2
+  echo "  export OBSERVE_AI_TEST_CLAUDE_OAUTH_TOKEN=sk-ant-oat-..." >&2
   exit 1
 fi
 
 # --- Tarball path ------------------------------------------------------
 # Docker Desktop on macOS can only bind-mount from certain paths (typically
 # under /Users/). Using a subdir of the repo ensures the mount works.
-CONTAINER_NAME="agents-observe-fresh-install-test"
+CONTAINER_NAME="observe-ai-fresh-install-test"
 UI_PORT=4998
 
 mkdir -p "$TMP_DIR"
-TARBALL="$TMP_DIR/agents-observe-server-image.tar"
+TARBALL="$TMP_DIR/observe-ai-server-image.tar"
 trap 'docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1; rm -f "$TARBALL"' EXIT
 
 # --- Build server image ------------------------------------------------
 if $SKIP_BUILD; then
   echo ""
   echo "=== [1/4] Skipping server image build (--skip-build) ==="
-  if ! docker image inspect agents-observe:local >/dev/null 2>&1; then
-    echo "Error: agents-observe:local image not found. Cannot use --skip-build." >&2
+  if ! docker image inspect observe-ai:local >/dev/null 2>&1; then
+    echo "Error: observe-ai:local image not found. Cannot use --skip-build." >&2
     exit 1
   fi
 else
   echo ""
-  echo "=== [1/4] Building server image (agents-observe:local) ==="
-  docker build -t agents-observe:local .
+  echo "=== [1/4] Building server image (observe-ai:local) ==="
+  docker build -t observe-ai:local .
 fi
 
 # --- Save server image to tarball --------------------------------------
 echo ""
 echo "=== [2/4] Saving server image to tarball ==="
-docker save agents-observe:local -o "$TARBALL"
+docker save observe-ai:local -o "$TARBALL"
 echo "Tarball: $TARBALL ($(du -h "$TARBALL" | cut -f1))"
 
 # --- Build test container image ----------------------------------------
 echo ""
-echo "=== [3/4] Building test container image (agents-observe-test:local) ==="
+echo "=== [3/4] Building test container image (observe-ai-test:local) ==="
 # Pass a fresh cache-bust token so the claude-code npm-install layer is
 # never cached — we want the harness to test against the latest claude
 # (claude auto-updates for real users; a stale cached version gives
 # false confidence).
 docker build \
-  -t agents-observe-test:local \
+  -t observe-ai-test:local \
   --build-arg "CLAUDE_CODE_CACHE_BUST=$(date +%s)" \
   -f test/fresh-install/Dockerfile .
 
@@ -124,12 +124,12 @@ docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
 docker run -d \
   --privileged \
   --name "$CONTAINER_NAME" \
-  -p "${UI_PORT}:4981" \
+  -p "${UI_PORT}:4990" \
   -v "$TARBALL:/server-image.tar:ro" \
-  -e "CLAUDE_CODE_OAUTH_TOKEN=$AGENTS_OBSERVE_TEST_CLAUDE_OAUTH_TOKEN" \
-  -e "AGENTS_OBSERVE_LOG_LEVEL=trace" \
-  -e "AGENTS_OBSERVE_TEST_KEEP_ALIVE=$KEEP_ALIVE" \
-  agents-observe-test:local
+  -e "CLAUDE_CODE_OAUTH_TOKEN=$OBSERVE_AI_TEST_CLAUDE_OAUTH_TOKEN" \
+  -e "OBSERVE_AI_LOG_LEVEL=trace" \
+  -e "OBSERVE_AI_TEST_KEEP_ALIVE=$KEEP_ALIVE" \
+  observe-ai-test:local
 
 # Stream logs and wait for [CHECKS_DONE] marker
 echo ""

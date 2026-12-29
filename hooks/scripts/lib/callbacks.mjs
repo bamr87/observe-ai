@@ -55,7 +55,7 @@ export async function handleCallbackRequests(requests, { config, log }) {
     )
 
     if (allowedCallbacks && !allowedCallbacks.has(reqName)) {
-      log.warn(`Blocked callback: ${reqName} (not in AGENTS_OBSERVE_ALLOW_LOCAL_CALLBACKS)`)
+      log.warn(`Blocked callback: ${reqName} (not in OBSERVE_AI_ALLOW_LOCAL_CALLBACKS)`)
       continue
     }
 

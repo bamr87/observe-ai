@@ -1,7 +1,7 @@
-"""agents-observe — fire-and-forget observability for Hermes.
+"""observe-ai — fire-and-forget observability for Hermes.
 
 Ships every supported hook payload to an
-[agents-observe](https://github.com/simple10/agents-observe) HTTP backend.
+[observe-ai](https://github.com/bash-365/observe-ai) HTTP backend.
 Pure observation: never mutates payloads, never blocks the agent. A missing
 or hung backend is invisible to Hermes — the hot path is bounded to a
 shallow dict copy and a non-blocking `Queue.put_nowait` (~µs). All
@@ -10,18 +10,18 @@ thread.
 
 Required env (set in ``~/.hermes/.env``)::
 
-    HERMES_AGENTS_OBSERVE_URL=http://host.docker.internal:4981
+    HERMES_OBSERVE_AI_URL=http://host.docker.internal:4990
 
 When unset the plugin is inert: ``register()`` returns immediately and no
 hooks are wired, so the per-hook cost is zero.
 
 Optional env::
 
-    HERMES_AGENTS_OBSERVE_PROJECT_SLUG   # sets _meta.project.slug
-    HERMES_AGENTS_OBSERVE_TIMEOUT_MS     # per-POST timeout (default 2000)
-    HERMES_AGENTS_OBSERVE_QUEUE_SIZE     # max queued envelopes (default 1000)
-    HERMES_AGENTS_OBSERVE_MAX_CHARS      # per-string cap in sanitize (default 12000)
-    HERMES_AGENTS_OBSERVE_DEBUG          # true → INFO-level worker logs
+    HERMES_OBSERVE_AI_PROJECT_SLUG   # sets _meta.project.slug
+    HERMES_OBSERVE_AI_TIMEOUT_MS     # per-POST timeout (default 2000)
+    HERMES_OBSERVE_AI_QUEUE_SIZE     # max queued envelopes (default 1000)
+    HERMES_OBSERVE_AI_MAX_CHARS      # per-string cap in sanitize (default 12000)
+    HERMES_OBSERVE_AI_DEBUG          # true → INFO-level worker logs
 """
 from __future__ import annotations
 
@@ -143,7 +143,7 @@ def _redact_large_images(payload: Dict[str, Any], cap: int = 4000) -> None:
 
     Hermes' generic tool layer doesn't produce these, but ``post_tool_call``
     can carry through MCP tools that mimic the Claude-Code shape — keeping
-    the heuristic matches agents-observe's behavior across agent classes.
+    the heuristic matches observe-ai's behavior across agent classes.
     """
     resp = payload.get("tool_response")
     if not isinstance(resp, list):
@@ -201,7 +201,7 @@ def _post(envelope: Dict[str, Any]) -> None:
         body = json.dumps(envelope, default=repr).encode("utf-8")
     except Exception as exc:  # pragma: no cover - last-resort guard
         if _DEBUG:
-            logger.info("agents-observe: json encode failed: %s", exc)
+            logger.info("observe-ai: json encode failed: %s", exc)
         return
 
     req = urllib.request.Request(
@@ -213,15 +213,15 @@ def _post(envelope: Dict[str, Any]) -> None:
     try:
         with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as resp:
             # Drain a bounded chunk so the connection can close cleanly. We
-            # don't care about the response body — agents-observe's callback
+            # don't care about the response body — observe-ai's callback
             # protocol is a no-op for us (pure observation).
             resp.read(1024)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         if _DEBUG:
-            logger.info("agents-observe: POST failed: %s", exc)
+            logger.info("observe-ai: POST failed: %s", exc)
     except Exception as exc:  # pragma: no cover - last-resort guard
         if _DEBUG:
-            logger.info("agents-observe: POST error: %s", exc)
+            logger.info("observe-ai: POST error: %s", exc)
 
 
 # -- worker thread --------------------------------------------------------
@@ -241,7 +241,7 @@ def _worker_loop() -> None:
             ts, hook_name, kwargs = _QUEUE.get()
         except Exception as exc:  # pragma: no cover - shutdown race
             if _DEBUG:
-                logger.info("agents-observe: queue get failed: %s", exc)
+                logger.info("observe-ai: queue get failed: %s", exc)
             time.sleep(0.1)
             continue
         try:
@@ -250,7 +250,7 @@ def _worker_loop() -> None:
         except Exception as exc:
             if _DEBUG:
                 logger.info(
-                    "agents-observe: dropped %s (%s: %s)",
+                    "observe-ai: dropped %s (%s: %s)",
                     hook_name, type(exc).__name__, exc,
                 )
 
@@ -281,12 +281,12 @@ def _make_observer(hook_name: str):
             _DROPPED += 1
             if _DEBUG and _DROPPED % 100 == 1:
                 logger.info(
-                    "agents-observe: queue full, dropped %d events so far",
+                    "observe-ai: queue full, dropped %d events so far",
                     _DROPPED,
                 )
         except Exception as exc:  # pragma: no cover - last-resort guard
             if _DEBUG:
-                logger.info("agents-observe: enqueue failed: %s", exc)
+                logger.info("observe-ai: enqueue failed: %s", exc)
         return None
 
     observer.__name__ = f"observe_{hook_name}"
@@ -303,7 +303,7 @@ def _start_worker_once() -> None:
             return
         t = threading.Thread(
             target=_worker_loop,
-            name="agents-observe-worker",
+            name="observe-ai-worker",
             daemon=True,
         )
         t.start()
@@ -314,25 +314,25 @@ def register(ctx) -> None:
     """Hermes plugin entry point.
 
     Reads config from env, starts the worker thread, and registers every
-    hook in ``_HOOKS``. If ``HERMES_AGENTS_OBSERVE_URL`` is unset, returns
+    hook in ``_HOOKS``. If ``HERMES_OBSERVE_AI_URL`` is unset, returns
     immediately without registering anything — the per-hook cost is zero
     when the plugin is "off."
     """
     global _QUEUE, _BASE_URL, _PROJECT_SLUG, _TIMEOUT_S, _MAX_CHARS, _DEBUG
 
-    base_url = _env("HERMES_AGENTS_OBSERVE_URL")
+    base_url = _env("HERMES_OBSERVE_AI_URL")
     if not base_url:
         logger.info(
-            "agents-observe: HERMES_AGENTS_OBSERVE_URL not set — plugin inert"
+            "observe-ai: HERMES_OBSERVE_AI_URL not set — plugin inert"
         )
         return
 
     _BASE_URL = base_url.rstrip("/")
-    _PROJECT_SLUG = _env("HERMES_AGENTS_OBSERVE_PROJECT_SLUG")
-    _TIMEOUT_S = max(0.1, _env_int("HERMES_AGENTS_OBSERVE_TIMEOUT_MS", 2000) / 1000.0)
-    _MAX_CHARS = max(256, _env_int("HERMES_AGENTS_OBSERVE_MAX_CHARS", 12000))
-    _DEBUG = _env_bool("HERMES_AGENTS_OBSERVE_DEBUG")
-    queue_size = max(16, _env_int("HERMES_AGENTS_OBSERVE_QUEUE_SIZE", 1000))
+    _PROJECT_SLUG = _env("HERMES_OBSERVE_AI_PROJECT_SLUG")
+    _TIMEOUT_S = max(0.1, _env_int("HERMES_OBSERVE_AI_TIMEOUT_MS", 2000) / 1000.0)
+    _MAX_CHARS = max(256, _env_int("HERMES_OBSERVE_AI_MAX_CHARS", 12000))
+    _DEBUG = _env_bool("HERMES_OBSERVE_AI_DEBUG")
+    queue_size = max(16, _env_int("HERMES_OBSERVE_AI_QUEUE_SIZE", 1000))
     _QUEUE = queue.Queue(maxsize=queue_size)
 
     _start_worker_once()
@@ -342,6 +342,6 @@ def register(ctx) -> None:
         ctx.register_hook(hook, _make_observer(hook))
 
     logger.info(
-        "agents-observe: registered %d hooks -> %s (project_slug=%r, timeout=%.2fs, queue=%d)",
+        "observe-ai: registered %d hooks -> %s (project_slug=%r, timeout=%.2fs, queue=%d)",
         len(_HOOKS), _BASE_URL, _PROJECT_SLUG or None, _TIMEOUT_S, queue_size,
     )

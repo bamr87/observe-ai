@@ -8,19 +8,19 @@ import {
 
 describe('buildPortMapping (issue #22)', () => {
   it('prefixes the loopback bind host by default', () => {
-    expect(buildPortMapping('127.0.0.1', 4981, 4981)).toBe('127.0.0.1:4981:4981')
+    expect(buildPortMapping('127.0.0.1', 4990, 4990)).toBe('127.0.0.1:4990:4990')
   })
 
   it('supports auto-assign (host port 0) while keeping the loopback prefix', () => {
-    expect(buildPortMapping('127.0.0.1', 0, 4981)).toBe('127.0.0.1:0:4981')
+    expect(buildPortMapping('127.0.0.1', 0, 4990)).toBe('127.0.0.1:0:4990')
   })
 
   it('allows binding all interfaces for LAN access', () => {
-    expect(buildPortMapping('0.0.0.0', 4981, 4981)).toBe('0.0.0.0:4981:4981')
+    expect(buildPortMapping('0.0.0.0', 4990, 4990)).toBe('0.0.0.0:4990:4990')
   })
 
   it('omits the host prefix when bind host is empty (docker default)', () => {
-    expect(buildPortMapping('', 4981, 4981)).toBe('4981:4981')
+    expect(buildPortMapping('', 4990, 4990)).toBe('4990:4990')
   })
 })
 
@@ -114,20 +114,20 @@ describe('buildTranscriptMounts (issue #21)', () => {
 
 describe('buildDataMount (issue #20)', () => {
   it('mounts the data dir at /data without a relabel option by default', () => {
-    expect(buildDataMount('/home/me/.agents-observe/data')).toBe(
-      '/home/me/.agents-observe/data:/data',
+    expect(buildDataMount('/home/me/.observe-ai/data')).toBe(
+      '/home/me/.observe-ai/data:/data',
     )
   })
 
   it('appends the SELinux relabel option (:z) when relabel is set', () => {
-    expect(buildDataMount('/home/me/.agents-observe/data', true)).toBe(
-      '/home/me/.agents-observe/data:/data:z',
+    expect(buildDataMount('/home/me/.observe-ai/data', true)).toBe(
+      '/home/me/.observe-ai/data:/data:z',
     )
   })
 
   it('does not relabel when relabel is false', () => {
-    expect(buildDataMount('/home/me/.agents-observe/data', false)).toBe(
-      '/home/me/.agents-observe/data:/data',
+    expect(buildDataMount('/home/me/.observe-ai/data', false)).toBe(
+      '/home/me/.observe-ai/data:/data',
     )
   })
 })

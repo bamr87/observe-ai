@@ -27,7 +27,7 @@ function notificationHooks(config) {
 
 export function buildEnv(config) {
   const env = {}
-  if (config?.projectSlug) env.AGENTS_OBSERVE_PROJECT_SLUG = config.projectSlug
+  if (config?.projectSlug) env.OBSERVE_AI_PROJECT_SLUG = config.projectSlug
   return env
 }
 

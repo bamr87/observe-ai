@@ -256,7 +256,7 @@ describe('claude-code.buildHookEvent', () => {
 
 describe('claude-code.buildEnv', () => {
   it('mirrors the default lib buildEnv', () => {
-    expect(buildEnv({ projectSlug: 'p' })).toEqual({ AGENTS_OBSERVE_PROJECT_SLUG: 'p' })
+    expect(buildEnv({ projectSlug: 'p' })).toEqual({ OBSERVE_AI_PROJECT_SLUG: 'p' })
     expect(buildEnv({})).toEqual({})
   })
 })

@@ -6,8 +6,8 @@ import { readFileSync } from 'fs'
 
 const rootPkg = JSON.parse(readFileSync(path.resolve(__dirname, '../../package.json'), 'utf-8'))
 
-const serverPort = Number(process.env.AGENTS_OBSERVE_SERVER_PORT || '4981')
-const clientPort = Number(process.env.AGENTS_OBSERVE_DEV_CLIENT_PORT || '5174')
+const serverPort = Number(process.env.OBSERVE_AI_SERVER_PORT || '4990')
+const clientPort = Number(process.env.OBSERVE_AI_DEV_CLIENT_PORT || '5174')
 
 const customBanner = {
   name: 'custom-banner',
@@ -23,7 +23,7 @@ const customBanner = {
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(rootPkg.version),
-    __GITHUB_REPO_URL__: JSON.stringify(process.env.AGENTS_OBSERVE_GITHUB_REPO_URL || rootPkg.repository || ''),
+    __GITHUB_REPO_URL__: JSON.stringify(process.env.OBSERVE_AI_GITHUB_REPO_URL || rootPkg.repository || ''),
   },
   plugins: [react(), tailwindcss(), customBanner],
   resolve: {

@@ -1,11 +1,11 @@
 {
-  "name": "agents-observe",
+  "name": "observe-ai",
   "owner": {
-    "name": "simple10"
+    "name": "bash-365"
   },
   "plugins": [
     {
-      "name": "agents-observe",
+      "name": "observe-ai",
       "description": "Real-time observability dashboard for Claude Code agents",
       "source": "./"
     }

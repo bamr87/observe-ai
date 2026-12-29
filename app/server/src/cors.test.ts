@@ -4,13 +4,13 @@ import { isLoopbackOrigin, isOriginAllowed, isWsOriginAllowed, resolveCorsOrigin
 describe('isLoopbackOrigin', () => {
   test('accepts localhost / 127.0.0.1 / ::1 on any port', () => {
     expect(isLoopbackOrigin('http://localhost:5174')).toBe(true)
-    expect(isLoopbackOrigin('http://127.0.0.1:4981')).toBe(true)
-    expect(isLoopbackOrigin('http://[::1]:4981')).toBe(true)
+    expect(isLoopbackOrigin('http://127.0.0.1:4990')).toBe(true)
+    expect(isLoopbackOrigin('http://[::1]:4990')).toBe(true)
   })
 
   test('rejects non-loopback and malformed origins', () => {
     expect(isLoopbackOrigin('https://evil.com')).toBe(false)
-    expect(isLoopbackOrigin('http://192.168.1.5:4981')).toBe(false)
+    expect(isLoopbackOrigin('http://192.168.1.5:4990')).toBe(false)
     expect(isLoopbackOrigin('')).toBe(false)
     expect(isLoopbackOrigin('not-a-url')).toBe(false)
   })
@@ -40,7 +40,7 @@ describe('resolveCorsOrigin', () => {
 describe('isOriginAllowed', () => {
   test('empty allowlist permits only loopback origins', () => {
     expect(isOriginAllowed('http://localhost:5174', [])).toBe(true)
-    expect(isOriginAllowed('http://127.0.0.1:4981', [])).toBe(true)
+    expect(isOriginAllowed('http://127.0.0.1:4990', [])).toBe(true)
     expect(isOriginAllowed('https://evil.com', [])).toBe(false)
   })
 

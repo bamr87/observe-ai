@@ -90,7 +90,7 @@ describe('observe_cli', () => {
       try {
         await runCli(['hook'], {
           stdin: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'test-1' }),
-          env: { AGENTS_OBSERVE_API_BASE_URL: `${url}/api` },
+          env: { OBSERVE_AI_API_BASE_URL: `${url}/api` },
         })
         // Give fire-and-forget a moment
         await new Promise((r) => setTimeout(r, 200))
@@ -115,8 +115,8 @@ describe('observe_cli', () => {
         await runCli(['hook'], {
           stdin: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'test-2' }),
           env: {
-            AGENTS_OBSERVE_API_BASE_URL: `${url}/api`,
-            AGENTS_OBSERVE_PROJECT_SLUG: 'my-repo',
+            OBSERVE_AI_API_BASE_URL: `${url}/api`,
+            OBSERVE_AI_PROJECT_SLUG: 'my-repo',
           },
         })
         await new Promise((r) => setTimeout(r, 200))
@@ -139,7 +139,7 @@ describe('observe_cli', () => {
       try {
         await runCli(['hook'], {
           stdin: JSON.stringify({ hook_event_name: 'Notification', session_id: 'test-n' }),
-          env: { AGENTS_OBSERVE_API_BASE_URL: `${url}/api` },
+          env: { OBSERVE_AI_API_BASE_URL: `${url}/api` },
         })
         await new Promise((r) => setTimeout(r, 200))
         const eventReq = mock.received.find((r) => r.url === '/api/events')
@@ -160,7 +160,7 @@ describe('observe_cli', () => {
       try {
         await runCli(['hook'], {
           stdin: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'test-u' }),
-          env: { AGENTS_OBSERVE_API_BASE_URL: `${url}/api` },
+          env: { OBSERVE_AI_API_BASE_URL: `${url}/api` },
         })
         await new Promise((r) => setTimeout(r, 200))
         const eventReq = mock.received.find((r) => r.url === '/api/events')
@@ -185,7 +185,7 @@ describe('observe_cli', () => {
             session_id: 'test-p',
             tool_name: 'Bash',
           }),
-          env: { AGENTS_OBSERVE_API_BASE_URL: `${url}/api` },
+          env: { OBSERVE_AI_API_BASE_URL: `${url}/api` },
         })
         await new Promise((r) => setTimeout(r, 200))
         const eventReq = mock.received.find((r) => r.url === '/api/events')
@@ -217,7 +217,7 @@ describe('observe_cli', () => {
       try {
         const { stdout } = await runCli(['hook-sync'], {
           stdin: JSON.stringify({ hook_event_name: 'SessionStart' }),
-          env: { AGENTS_OBSERVE_API_BASE_URL: `${url}/api` },
+          env: { OBSERVE_AI_API_BASE_URL: `${url}/api` },
         })
         const parsed = JSON.parse(stdout)
         expect(parsed.systemMessage).toContain('logging events')
@@ -239,7 +239,7 @@ describe('observe_cli', () => {
       try {
         const { stdout } = await runCli(['hook-sync'], {
           stdin: JSON.stringify({ hook_event_name: 'SessionStart' }),
-          env: { AGENTS_OBSERVE_API_BASE_URL: `${url}/api` },
+          env: { OBSERVE_AI_API_BASE_URL: `${url}/api` },
         })
         const parsed = JSON.parse(stdout)
         expect(parsed.systemMessage).toBe('Custom server message')
@@ -251,7 +251,7 @@ describe('observe_cli', () => {
     it('returns error systemMessage when server is unreachable', async () => {
       const { stdout } = await runCli(['hook-sync'], {
         stdin: JSON.stringify({ hook_event_name: 'SessionStart' }),
-        env: { AGENTS_OBSERVE_API_BASE_URL: 'http://127.0.0.1:19999/api' },
+        env: { OBSERVE_AI_API_BASE_URL: 'http://127.0.0.1:19999/api' },
       })
       const parsed = JSON.parse(stdout)
       expect(parsed.systemMessage).toContain('not running')
@@ -260,7 +260,7 @@ describe('observe_cli', () => {
     it('always outputs valid JSON even with empty stdin', async () => {
       const { stdout } = await runCli(['hook-sync'], {
         stdin: '',
-        env: { AGENTS_OBSERVE_API_BASE_URL: 'http://127.0.0.1:19999/api' },
+        env: { OBSERVE_AI_API_BASE_URL: 'http://127.0.0.1:19999/api' },
       })
       const parsed = JSON.parse(stdout)
       expect(parsed.systemMessage).toBeDefined()
@@ -276,8 +276,8 @@ describe('observe_cli', () => {
         const { stdout } = await runCli(['hook-sync'], {
           stdin: JSON.stringify({ hook_event_name: 'SessionStart' }),
           env: {
-            AGENTS_OBSERVE_API_BASE_URL: `${url}/api`,
-            AGENTS_OBSERVE_LOG_LEVEL: 'trace',
+            OBSERVE_AI_API_BASE_URL: `${url}/api`,
+            OBSERVE_AI_LOG_LEVEL: 'trace',
           },
         })
         // Every line of stdout must be valid JSON
@@ -300,7 +300,7 @@ describe('observe_cli', () => {
       try {
         const { stdout } = await runCli(['hook-autostart'], {
           stdin: JSON.stringify({ hook_event_name: 'SessionStart' }),
-          env: { AGENTS_OBSERVE_API_BASE_URL: `${url}/api` },
+          env: { OBSERVE_AI_API_BASE_URL: `${url}/api` },
         })
         const parsed = JSON.parse(stdout)
         expect(parsed.systemMessage).toContain('logging events')
@@ -318,8 +318,8 @@ describe('observe_cli', () => {
       const { stdout } = await runCli(['hook-autostart'], {
         stdin: JSON.stringify({ hook_event_name: 'SessionStart' }),
         env: {
-          AGENTS_OBSERVE_API_BASE_URL: 'http://127.0.0.1:19999/api',
-          AGENTS_OBSERVE_HOOK_STARTUP_TIMEOUT: '1000',
+          OBSERVE_AI_API_BASE_URL: 'http://127.0.0.1:19999/api',
+          OBSERVE_AI_HOOK_STARTUP_TIMEOUT: '1000',
         },
       })
       const parsed = JSON.parse(stdout)
@@ -331,8 +331,8 @@ describe('observe_cli', () => {
       const { stdout } = await runCli(['hook-autostart'], {
         stdin: JSON.stringify({ hook_event_name: 'SessionStart' }),
         env: {
-          AGENTS_OBSERVE_API_BASE_URL: 'http://127.0.0.1:19999/api',
-          AGENTS_OBSERVE_HOOK_STARTUP_TIMEOUT: '1000',
+          OBSERVE_AI_API_BASE_URL: 'http://127.0.0.1:19999/api',
+          OBSERVE_AI_HOOK_STARTUP_TIMEOUT: '1000',
         },
       })
       const parsed = JSON.parse(stdout)
@@ -347,7 +347,7 @@ describe('observe_cli', () => {
           status: 200,
           body: {
             ok: true,
-            id: 'agents-observe',
+            id: 'observe-ai',
             version: '0.8.0',
             runtime: 'docker',
             logLevel: 'debug',
@@ -361,7 +361,7 @@ describe('observe_cli', () => {
 
       try {
         const { stdout, code } = await runCli(['health'], {
-          env: { AGENTS_OBSERVE_API_BASE_URL: `${url}/api` },
+          env: { OBSERVE_AI_API_BASE_URL: `${url}/api` },
         })
         expect(code).toBe(0)
         expect(stdout).toContain('v0.8.0')
@@ -373,7 +373,7 @@ describe('observe_cli', () => {
 
     it('reports server not running with exit code 1', async () => {
       const { stdout, code } = await runCli(['health'], {
-        env: { AGENTS_OBSERVE_API_BASE_URL: 'http://127.0.0.1:19999/api' },
+        env: { OBSERVE_AI_API_BASE_URL: 'http://127.0.0.1:19999/api' },
       })
       expect(code).not.toBe(0)
       expect(stdout).toContain('not running')

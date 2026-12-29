@@ -1,5 +1,5 @@
 // hooks/scripts/lib/http.mjs
-// HTTP helpers for Agents Observe. No dependencies - Node.js built-ins only.
+// HTTP helpers for Observe AI. No dependencies - Node.js built-ins only.
 
 import { request } from 'node:http'
 import { request as httpsRequest } from 'node:https'
