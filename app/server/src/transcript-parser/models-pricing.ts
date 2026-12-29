@@ -49,9 +49,11 @@ export async function getModelsPricing(): Promise<Record<string, ModelPricing>> 
       return fromDisk.byModel
     }
 
+    if (config.offline) return fromDisk?.byModel ?? {}
+
     // Stale or missing — refetch.
     try {
-      const res = await fetch(MODELS_DEV_URL)
+      const res = await fetch(MODELS_DEV_URL, { signal: AbortSignal.timeout(10_000) })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const body = await res.json()
       await writeDiskCache(body)

@@ -36,21 +36,32 @@ let tmpDir = ''
 
 beforeEach(async () => {
   vi.resetModules()
-  // Isolate the on-disk cache to a fresh tmp dir per test. The server
-  // derives its cache dir from `dirname(OBSERVE_AI_DB_PATH)`, so
-  // we point DB_PATH at the tmp dir.
+  // Isolate the on-disk cache to a fresh tmp dir per test.
   tmpDir = mkdtempSync(join(tmpdir(), 'models-pricing-'))
-  process.env.OBSERVE_AI_DB_PATH = join(tmpDir, 'observe.db')
+  process.env.OBSERVE_AI_DATA_DIR = tmpDir
 })
 
 afterEach(() => {
-  delete process.env.OBSERVE_AI_DB_PATH
+  delete process.env.OBSERVE_AI_DATA_DIR
   try {
     rmSync(tmpDir, { recursive: true, force: true })
   } catch {}
 })
 
 describe('getModelsPricing', () => {
+  test('offline: never fetches, and says the prices are unknown', async () => {
+    process.env.OBSERVE_AI_OFFLINE = '1'
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    try {
+      const { getModelsPricing } = await import('./models-pricing')
+      expect(await getModelsPricing()).toEqual({})
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally {
+      delete process.env.OBSERVE_AI_OFFLINE
+    }
+  })
+
   test('extracts models from every provider, not just anthropic', async () => {
     vi.stubGlobal(
       'fetch',

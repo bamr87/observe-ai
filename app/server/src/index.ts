@@ -2,44 +2,27 @@
 import type { Server } from 'http'
 import { serve } from '@hono/node-server'
 import { createApp } from './app'
-import { createStore } from './storage'
-import { attachWebSocket, broadcastToSession, broadcastToAll, broadcastActivity } from './websocket'
+import { attachWebSocket } from './websocket'
 import { config } from './config'
 import { startConsumerSweep } from './consumer-tracker'
+import { Platform } from './platform/platform'
+import { startRetention } from './platform/retention'
 
-const store = createStore()
-const PORT = config.port
+const platform = new Platform({ dataDir: config.dataDir, maxOpenStores: config.maxOpenStores })
+platform.bootstrap()
 
-// Repair any rows with broken foreign keys before serving traffic.
-// Logs what it found so the user knows if state was unexpected.
-store.repairOrphans().then((result) => {
-  const total =
-    result.sessionsReassigned +
-    result.agentsDeleted +
-    result.agentsReparented +
-    result.eventsDeleted
-  if (total > 0) {
-    console.log(
-      `[startup] Repaired orphaned rows: ` +
-        `${result.sessionsReassigned} sessions reassigned to 'unknown', ` +
-        `${result.agentsDeleted} agents deleted, ` +
-        `${result.agentsReparented} agents reparented, ` +
-        `${result.eventsDeleted} events deleted`,
-    )
-  }
-})
-
-const app = createApp(store, broadcastToSession, broadcastToAll, broadcastActivity)
+const app = createApp(platform)
+const stopRetention = startRetention(platform)
+let stopping = false
 
 function start(retries = 3) {
-  const server = serve({ fetch: app.fetch, port: PORT, hostname: config.bindHost }, () => {
-    console.log(`Server running on http://localhost:${PORT} (bound to ${config.bindHost})`)
-    console.log(`POST events: http://localhost:${PORT}/api/events`)
-  })
+  const server = serve({ fetch: app.fetch, port: config.port, hostname: config.bindHost }, () => {
+    console.log(`Observe AI ${config.version} on http://${config.bindHost}:${config.port}`)
+  }) as unknown as Server
 
-  ;(server as unknown as Server).on('error', (err: NodeJS.ErrnoException) => {
+  server.on('error', (err: NodeJS.ErrnoException) => {
     if (err.code === 'EADDRINUSE' && retries > 0) {
-      console.log(`Port ${PORT} in use, retrying in 1s... (${retries} left)`)
+      console.log(`Port ${config.port} in use, retrying in 1s... (${retries} left)`)
       setTimeout(() => start(retries - 1), 1000)
     } else {
       console.error(err)
@@ -47,8 +30,24 @@ function start(retries = 3) {
     }
   })
 
-  attachWebSocket(server as unknown as Server)
+  const stopStream = attachWebSocket(server, platform)
   startConsumerSweep()
+
+  const stop = (signal: string) => {
+    if (stopping) return
+    stopping = true
+    console.log(`${signal}: finishing open requests`)
+    stopRetention()
+    stopStream()
+    const finish = () => {
+      platform.close()
+      process.exit(0)
+    }
+    server.close(finish)
+    setTimeout(finish, 8000).unref()
+  }
+  process.on('SIGTERM', () => stop('SIGTERM'))
+  process.on('SIGINT', () => stop('SIGINT'))
 }
 
 start()

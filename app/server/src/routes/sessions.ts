@@ -160,28 +160,6 @@ router.get('/sessions/:id/events', async (c) => {
     return base
   })
 
-  // Lazy session status correction based on event history.
-  if (events.length > 0) {
-    let lastSessionEndIdx = -1
-    for (let i = events.length - 1; i >= 0; i--) {
-      if (events[i].hookName === 'SessionEnd') {
-        lastSessionEndIdx = i
-        break
-      }
-    }
-    const session = await store.getSessionById(sessionId)
-    if (session) {
-      const isStopped = !!session.stopped_at
-      if (lastSessionEndIdx >= 0 && lastSessionEndIdx === events.length - 1 && !isStopped) {
-        await store.updateSessionStatus(sessionId, 'stopped')
-      } else if (lastSessionEndIdx >= 0 && lastSessionEndIdx < events.length - 1 && isStopped) {
-        await store.updateSessionStatus(sessionId, 'active')
-      } else if (lastSessionEndIdx < 0 && isStopped) {
-        await store.updateSessionStatus(sessionId, 'active')
-      }
-    }
-  }
-
   return c.json(events)
 })
 

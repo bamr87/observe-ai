@@ -1,28 +1,23 @@
 import { describe, test, expect } from 'vitest'
-import { resolve } from 'path'
-import { resolveHostDbPath } from './config'
+import { hostPathOf } from './config'
 
-describe('resolveHostDbPath (issue #21)', () => {
-  test('passes a Windows host path through verbatim (no container prefix)', () => {
-    // Regression: resolve() inside the Linux container treated C:\... as
-    // relative and produced /app/server/C:\Users\... on /api/health.
-    const win = 'C:\\Users\\me\\.observe-ai\\data\\observe.db'
-    expect(resolveHostDbPath(win, '/data/observe.db')).toBe(win)
-  })
-
-  test('passes a POSIX host path through verbatim', () => {
-    const host = '/home/me/.observe-ai/data/observe.db'
-    expect(resolveHostDbPath(host, '/data/observe.db')).toBe(host)
-  })
-
-  test('falls back to the resolved DB path in local mode (no host path)', () => {
-    expect(resolveHostDbPath('', '/home/me/data/observe.db')).toBe('/home/me/data/observe.db')
-    expect(resolveHostDbPath(undefined, '/home/me/data/observe.db')).toBe(
-      '/home/me/data/observe.db',
+describe('hostPathOf (upstream issue #21)', () => {
+  test('joins a Windows host path as text, with its own separator', () => {
+    // resolve() inside the Linux container treated C:\... as relative and
+    // produced /app/server/C:\Users\...
+    expect(hostPathOf('/data/tenants/acme/observe.db', '/data', 'C:\\Users\\me\\data')).toBe(
+      'C:\\Users\\me\\data\\tenants\\acme\\observe.db',
     )
   })
 
-  test('resolves a relative fallback DB path', () => {
-    expect(resolveHostDbPath('', 'data/observe.db')).toBe(resolve('data/observe.db'))
+  test('joins a POSIX host path', () => {
+    expect(hostPathOf('/data/control.db', '/data', '/home/me/.observe-ai/data/')).toBe(
+      '/home/me/.observe-ai/data/control.db',
+    )
+  })
+
+  test('returns the path itself when there is no host path, or it is outside', () => {
+    expect(hostPathOf('/data/control.db', '/data', '')).toBe('/data/control.db')
+    expect(hostPathOf('/elsewhere/x', '/data', '/home/me')).toBe('/elsewhere/x')
   })
 })

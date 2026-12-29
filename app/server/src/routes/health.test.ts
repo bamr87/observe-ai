@@ -1,71 +1,25 @@
-import { describe, test, expect, vi, beforeEach } from 'vitest'
-import { Hono } from 'hono'
-import type { EventStore } from '../storage/types'
+import { describe, test, expect } from 'vitest'
+import healthRouter from './health'
 
-type Env = { Variables: { store: EventStore } }
-
-const stubStore = {
-  healthCheck: async () => ({ ok: true }),
-} as unknown as EventStore
-
-describe('GET /api/health', () => {
-  beforeEach(() => {
-    vi.resetModules()
+describe('GET /health', () => {
+  test('identifies the program and says nothing about its data', async () => {
+    const res = await healthRouter({ ready: () => true }).request('/health')
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as Record<string, unknown>
+    expect(body).toMatchObject({ ok: true, id: 'observe-ai' })
+    expect(Object.keys(body).sort()).toEqual([
+      'activeClients',
+      'activeConsumers',
+      'id',
+      'logLevel',
+      'ok',
+      'runtime',
+      'transcriptStatsEnabled',
+      'version',
+    ])
   })
 
-  test('exposes transcriptStatsEnabled: true when the flag is set', async () => {
-    vi.doMock('../config', () => ({
-      config: {
-        apiId: 'test-api',
-        version: '0.0.0',
-        logLevel: 'info',
-        runtime: 'node',
-        dbPath: '/tmp/x.db',
-        transcriptStats: { enabled: true },
-      },
-    }))
-    vi.doMock('../consumer-tracker', () => ({ getConsumerCount: () => 0 }))
-    vi.doMock('../websocket', () => ({ getClientCount: () => 0 }))
-
-    const { default: router } = await import('./health')
-    const app = new Hono<Env>()
-    app.use('*', async (c, next) => {
-      c.set('store', stubStore)
-      await next()
-    })
-    app.route('/api', router)
-
-    const res = await app.request('/api/health')
-    expect(res.status).toBe(200)
-    const body = await res.json()
-    expect(body.transcriptStatsEnabled).toBe(true)
-  })
-
-  test('exposes transcriptStatsEnabled: false when the flag is off', async () => {
-    vi.doMock('../config', () => ({
-      config: {
-        apiId: 'test-api',
-        version: '0.0.0',
-        logLevel: 'info',
-        runtime: 'node',
-        dbPath: '/tmp/x.db',
-        transcriptStats: { enabled: false },
-      },
-    }))
-    vi.doMock('../consumer-tracker', () => ({ getConsumerCount: () => 0 }))
-    vi.doMock('../websocket', () => ({ getClientCount: () => 0 }))
-
-    const { default: router } = await import('./health')
-    const app = new Hono<Env>()
-    app.use('*', async (c, next) => {
-      c.set('store', stubStore)
-      await next()
-    })
-    app.route('/api', router)
-
-    const res = await app.request('/api/health')
-    expect(res.status).toBe(200)
-    const body = await res.json()
-    expect(body.transcriptStatsEnabled).toBe(false)
+  test('answers 503 when the control database is not usable', async () => {
+    expect((await healthRouter({ ready: () => false }).request('/health')).status).toBe(503)
   })
 })

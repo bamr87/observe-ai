@@ -1,101 +1,170 @@
+// The live event stream. Every client belongs to one tenant for as long as it
+// is connected, and a broadcast names the tenant it is for.
+
 import { WebSocketServer, WebSocket } from 'ws'
-import type { Server } from 'http'
+import type { IncomingMessage, Server } from 'http'
+import { parseCookie } from './platform/cookie'
 import type { WSClientMessage } from './types'
 import { config } from './config'
-import { isWsOriginAllowed } from './cors'
 import { checkShutdown, cancelPendingShutdown } from './consumer-tracker'
+import type { Platform } from './platform/platform'
+import type { Principal } from './platform/control-db'
+import { can } from './platform/permissions'
+import { allowedHost, sameOrigin } from './platform/origin'
 
-const LOG_LEVEL = config.logLevel
+const RECHECK_MS = 15_000
+/** A client this far behind is dropped; it reloads its state on reconnect. */
+const MAX_BUFFERED_BYTES = 16 * 1024 * 1024
 
-// Track which session each client is subscribed to
-const clientSessions = new Map<WebSocket, string>()
-const allClients = new Set<WebSocket>()
-
-export function attachWebSocket(server: Server) {
-  const wss = new WebSocketServer({
-    server,
-    path: '/api/events/stream',
-    // Reject cross-origin browser connections. The event stream is
-    // unauthenticated, so without this a page the user visits could open
-    // ws://localhost and read the feed (CORS doesn't gate WebSockets). Uses
-    // the same allowlist as HTTP CORS (OBSERVE_AI_CORS_ORIGINS). See
-    // GitHub issue #22.
-    verifyClient: (info) => {
-      const allowed = isWsOriginAllowed(info.origin, config.corsAllowedOrigins ?? [])
-      if (!allowed) {
-        console.warn(`[WS] Rejected connection from disallowed origin: ${info.origin}`)
-      }
-      return allowed
-    },
-  })
-
-  wss.on('connection', (ws) => {
-    allClients.add(ws)
-    cancelPendingShutdown()
-    console.log(`[WS] Client connected (${allClients.size} total)`)
-
-    ws.on('message', (raw) => {
-      try {
-        const msg: WSClientMessage = JSON.parse(raw.toString())
-        if (msg.type === 'subscribe' && msg.sessionId) {
-          const prev = clientSessions.get(ws)
-          clientSessions.set(ws, msg.sessionId)
-          if (LOG_LEVEL === 'debug' || LOG_LEVEL === 'trace') {
-            const prevInfo = prev ? ` (was: ${prev.slice(0, 8)})` : ''
-            console.log(`[WS] Client subscribed to session ${msg.sessionId.slice(0, 8)}${prevInfo}`)
-          }
-        } else if (msg.type === 'unsubscribe') {
-          const prev = clientSessions.get(ws)
-          clientSessions.delete(ws)
-          if (LOG_LEVEL === 'debug' || LOG_LEVEL === 'trace') {
-            console.log(
-              `[WS] Client unsubscribed${prev ? ` from session ${prev.slice(0, 8)}` : ''}`,
-            )
-          }
-        }
-      } catch {}
-    })
-
-    ws.on('close', () => {
-      allClients.delete(ws)
-      clientSessions.delete(ws)
-      console.log(`[WS] Client disconnected (${allClients.size} remaining)`)
-      checkShutdown()
-    })
-
-    ws.on('error', () => {
-      allClients.delete(ws)
-      clientSessions.delete(ws)
-    })
-  })
-
-  console.log('[WS] WebSocket enabled on /api/events/stream')
+export interface StreamClient {
+  ws: WebSocket
+  tenantId: string
+  principal: Principal
+  /** Checks the original credential again: it may have been revoked since. */
+  stillValid: () => boolean
+  sessionId: string | null
+  alive: boolean
 }
 
-/** Send a message only to clients subscribed to a specific session */
-export function broadcastToSession(sessionId: string, message: object): void {
-  const json = JSON.stringify(message)
-  for (const [client, subSessionId] of clientSessions) {
-    if (subSessionId === sessionId && client.readyState === WebSocket.OPEN) {
-      try {
-        client.send(json)
-      } catch {
-        allClients.delete(client)
-        clientSessions.delete(client)
-      }
-    }
+const clients = new Set<StreamClient>()
+
+type Verdict = { client: Omit<StreamClient, 'ws'> } | { status: number; reason: string }
+
+/** Decide on a handshake. Browsers cannot send headers here, so cookies count. */
+export function authorizeStream(platform: Platform, req: IncomingMessage): Verdict {
+  const { host, origin } = req.headers
+  if (!host || !allowedHost(host, config)) return { status: 421, reason: 'Unknown host' }
+
+  const header = /^Bearer +(\S+)$/i.exec(req.headers.authorization ?? '')?.[1]
+  const cookie = header ? null : parseCookie(req.headers.cookie, 'observe_ai_session')
+  // CORS does not cover WebSockets, so a cookie is honoured only from our own page.
+  if (!header && !sameOrigin(origin, host, config)) return { status: 403, reason: 'Bad origin' }
+
+  const check = () =>
+    header
+      ? platform.control.authenticateToken(header)
+      : platform.control.authenticateWebSession(cookie)
+  const principal = check()
+  if (!principal) return { status: 401, reason: 'Unauthorized' }
+  if (!can(principal.role, 'read')) return { status: 403, reason: 'Forbidden' }
+
+  const asked = new URL(req.url ?? '/', 'http://localhost').searchParams.get('tenant')
+  if (principal.tenantId !== null && asked !== null && asked !== principal.tenantId) {
+    return { status: 403, reason: 'Forbidden' }
+  }
+  const tenantId = principal.tenantId ?? asked
+  if (tenantId === null) return { status: 400, reason: 'Tenant required' }
+  const open = () => {
+    const tenant = platform.control.getTenant(tenantId)
+    return !!tenant && (tenant.status === 'active' || principal.tenantId === null)
+  }
+  if (!open()) return { status: 403, reason: 'Forbidden' }
+  return {
+    client: {
+      tenantId,
+      principal,
+      stillValid: () => check() !== null && open(),
+      sessionId: null,
+      alive: true,
+    },
   }
 }
 
-// Activity pings tell every connected client that a given session just
-// received an event, so the sidebar can animate a pulse. Throttle to
-// once per session per ACTIVITY_PING_THROTTLE_MS so a busy session
-// doesn't flood the wire with hundreds of pings/second × all clients.
-// The map is process-global (not per-connection): slightly less
-// responsive on cold-start but trivially small memory and simple to
-// reason about. See docs/superpowers/specs/2026-04-24-session-activity-pings-design.md.
+export function attachWebSocket(server: Server, platform: Platform): () => void {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
+
+  server.on('upgrade', (req, socket, head) => {
+    const refuse = (status: number, reason: string) => {
+      socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+    }
+    socket.on('error', () => socket.destroy())
+    try {
+      if ((req.url ?? '').split('?')[0] !== '/api/events/stream') return refuse(404, 'Not Found')
+      const verdict = authorizeStream(platform, req)
+      if ('status' in verdict) return refuse(verdict.status, verdict.reason)
+      wss.handleUpgrade(req, socket, head, (ws) => accept({ ws, ...verdict.client }))
+    } catch (err) {
+      console.error('[WS] handshake failed:', err)
+      refuse(500, 'Internal Server Error')
+    }
+  })
+
+  function accept(client: StreamClient) {
+    const { ws } = client
+    clients.add(client)
+    platform.metrics.clients.inc({ tenant: client.tenantId })
+    cancelPendingShutdown()
+
+    ws.on('message', (raw) => {
+      let msg: WSClientMessage
+      try {
+        msg = JSON.parse(raw.toString())
+      } catch {
+        return // not ours; the stream carries nothing a client must get right
+      }
+      if (msg?.type === 'subscribe' && typeof msg.sessionId === 'string') {
+        client.sessionId = msg.sessionId
+      } else if (msg?.type === 'unsubscribe') {
+        client.sessionId = null
+      }
+    })
+    ws.on('pong', () => {
+      client.alive = true
+    })
+    ws.on('error', () => ws.terminate())
+    ws.on('close', () => {
+      if (!clients.delete(client)) return
+      platform.metrics.clients.dec({ tenant: client.tenantId })
+      checkShutdown()
+    })
+  }
+
+  // The admin CLI can revoke a token from another process, so the database is
+  // asked again rather than waiting for this process to be told.
+  const timer = setInterval(() => {
+    dropClients((client) => !client.stillValid())
+    for (const client of clients) {
+      if (!client.alive) {
+        client.ws.terminate()
+        continue
+      }
+      client.alive = false
+      client.ws.ping()
+    }
+  }, RECHECK_MS)
+
+  return () => {
+    clearInterval(timer)
+    for (const client of clients) client.ws.close(1001, 'Server is stopping')
+    wss.close()
+  }
+}
+
+/** Disconnect clients whose access has ended. */
+export function dropClients(match: (client: StreamClient) => boolean): void {
+  for (const client of clients) {
+    if (match(client)) client.ws.close(4401, 'Access ended')
+  }
+}
+
+function send(match: (client: StreamClient) => boolean, message: object): void {
+  let json: string | undefined
+  for (const client of clients) {
+    if (!match(client) || client.ws.readyState !== WebSocket.OPEN) continue
+    if (client.ws.bufferedAmount > MAX_BUFFERED_BYTES) {
+      client.ws.terminate()
+      continue
+    }
+    client.ws.send((json ??= JSON.stringify(message)))
+  }
+}
+
+// Activity pings tell a tenant's clients that a session just received an event,
+// so the sidebar can animate a pulse. Throttled to one per session per window,
+// so a busy session does not flood every connected client.
 export const ACTIVITY_PING_THROTTLE_MS = 5_000
-const lastActivityBroadcast = new Map<string, number>()
+const MAX_THROTTLE_ENTRIES = 10_000
+const lastActivity = new Map<string, number>()
 
 /** Pure throttle predicate — testable without any WS machinery.
  *  Returns true if a ping should be sent now; caller must update the map. */
@@ -110,41 +179,24 @@ export function shouldBroadcastActivity(
   return now - last >= thresholdMs
 }
 
-/** Broadcast an activity ping for a session if we haven't sent one for
- *  this session within the throttle window. Safe to call on every event.
- *  `projectId` is included so the client can pulse the project bucket
- *  without needing to look up its session list. */
-export function broadcastActivity(
-  sessionId: string,
-  eventId: number,
-  projectId: number | null,
-): void {
-  const now = Date.now()
-  if (!shouldBroadcastActivity(lastActivityBroadcast, sessionId, now)) return
-  lastActivityBroadcast.set(sessionId, now)
-  broadcastToAll({ type: 'activity', data: { sessionId, projectId, eventId, ts: now } })
-}
-
-/** Clear the activity throttle state. Test-only. */
-export function resetActivityThrottleForTests(): void {
-  lastActivityBroadcast.clear()
-}
-
-/** Send a message to ALL connected clients (for global updates) */
-export function broadcastToAll(message: object): void {
-  const json = JSON.stringify(message)
-  for (const client of allClients) {
-    if (client.readyState === WebSocket.OPEN) {
-      try {
-        client.send(json)
-      } catch {
-        allClients.delete(client)
-        clientSessions.delete(client)
-      }
-    }
+/** The three ways a route may broadcast, bound to one tenant. */
+export function tenantBroadcaster(tenantId: string) {
+  const toAll = (message: object) => send((c) => c.tenantId === tenantId, message)
+  return {
+    toAll,
+    toSession: (sessionId: string, message: object) =>
+      send((c) => c.tenantId === tenantId && c.sessionId === sessionId, message),
+    activity: (sessionId: string, eventId: number, projectId: number | null) => {
+      const now = Date.now()
+      const key = `${tenantId} ${sessionId}`
+      if (!shouldBroadcastActivity(lastActivity, key, now)) return
+      if (lastActivity.size >= MAX_THROTTLE_ENTRIES) lastActivity.clear()
+      lastActivity.set(key, now)
+      toAll({ type: 'activity', data: { sessionId, projectId, eventId, ts: now } })
+    },
   }
 }
 
 export function getClientCount(): number {
-  return allClients.size
+  return clients.size
 }

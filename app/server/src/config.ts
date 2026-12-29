@@ -5,22 +5,26 @@ import { resolve, dirname } from 'path'
 import { readFileSync, existsSync } from 'fs'
 import { fileURLToPath } from 'url'
 
-const logLevel = (process.env.OBSERVE_AI_LOG_LEVEL || 'debug').toLowerCase()
+const logLevel = (process.env.OBSERVE_AI_LOG_LEVEL || 'info').toLowerCase()
+
+const dataDir = resolve(process.env.OBSERVE_AI_DATA_DIR || '../../data')
+const list = (raw: string | undefined) =>
+  (raw || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
 
 /**
- * Resolve the host-side DB path surfaced on `/api/health`.
+ * Translate a path in the data directory to where the operator finds it.
  *
- * In docker the CLI passes `OBSERVE_AI_HOST_DB_PATH` — an already-absolute
- * path on the *host*, which may be a Windows path (`C:\Users\...`). Running
- * `resolve()` on it inside the Linux container mangles it, because POSIX
- * `resolve` treats `C:\...` as relative and prefixes the container cwd
- * (`/app/server/C:\Users\...`) — GitHub issue #21. So pass it through
- * verbatim; only the local-mode fallback (a real path on this OS) needs
- * `resolve()`.
+ * In docker the CLI passes `OBSERVE_AI_HOST_DATA_DIR`, an absolute path on the
+ * *host* that may be a Windows path (`C:\Users\...`). It is joined as text:
+ * POSIX `resolve` would mangle it (upstream issue #21).
  */
-export function resolveHostDbPath(hostDbPath?: string, dbPath?: string): string {
-  if (hostDbPath) return hostDbPath
-  return resolve(dbPath || '../../data/observe.db')
+export function hostPathOf(path: string, root = dataDir, hostRoot = process.env.OBSERVE_AI_HOST_DATA_DIR): string {
+  if (!hostRoot || !path.startsWith(root + '/')) return path
+  const sep = /^[A-Za-z]:\\/.test(hostRoot) ? '\\' : '/'
+  return hostRoot.replace(/[\\/]$/, '') + sep + path.slice(root.length + 1).split('/').join(sep)
 }
 
 function detectRuntime(): 'docker' | 'local' {
@@ -53,36 +57,31 @@ export const config = {
   isDev: process.env.OBSERVE_AI_RUNTIME_DEV === '1',
   version: readVersion(),
   port: parseInt(process.env.OBSERVE_AI_SERVER_PORT || '4990', 10),
-  // Interface the HTTP/WebSocket server binds to. Loopback would be the
-  // safest default, but inside docker the container must listen on 0.0.0.0
-  // for the host-side `-p 127.0.0.1:...` mapping to reach it — so the CLI
-  // sets this to 0.0.0.0 in docker and to the user's OBSERVE_AI_BIND
-  // (loopback by default) in local/dev. See GitHub issue #22.
-  bindHost: process.env.OBSERVE_AI_BIND_HOST || '0.0.0.0',
+  // Interface the HTTP/WebSocket server binds to. Inside a container it must be
+  // 0.0.0.0 for the published port to reach it, so the image sets that.
+  bindHost: process.env.OBSERVE_AI_BIND_HOST || '127.0.0.1',
+  // The address people open, when it is not localhost. An https address also
+  // turns on Secure cookies and HSTS.
+  publicUrl: (process.env.OBSERVE_AI_PUBLIC_URL || '').replace(/\/$/, ''),
+  // Further hostnames this server answers to, such as its name on a container
+  // network. Loopback and the public URL's host always work.
+  allowedHosts: list(process.env.OBSERVE_AI_ALLOWED_HOSTS),
+  // Believe X-Forwarded-For and X-Forwarded-Proto. Only behind your own proxy.
+  trustProxy: process.env.OBSERVE_AI_TRUST_PROXY === '1',
+  maxBodyBytes: parseInt(process.env.OBSERVE_AI_MAX_BODY_BYTES || '10485760', 10),
+  maxOpenStores: parseInt(process.env.OBSERVE_AI_MAX_OPEN_STORES || '64', 10),
+  // Never fetch anything from the internet. Costs then use the cached price
+  // list, or show as unknown.
+  offline: process.env.OBSERVE_AI_OFFLINE === '1',
   // CORS allowlist. Empty → reflect loopback origins only (same-machine
   // dashboards; the client is served same-origin so this covers normal
   // use). `*` → allow any origin (opt-in). Otherwise an explicit
   // comma-separated allowlist.
-  corsAllowedOrigins: (process.env.OBSERVE_AI_CORS_ORIGINS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean),
+  corsAllowedOrigins: list(process.env.OBSERVE_AI_CORS_ORIGINS),
   logLevel,
   verbose: logLevel === 'debug' || logLevel === 'trace',
-  dbPath: resolve(process.env.OBSERVE_AI_DB_PATH || '../../data/observe.db'),
-  // Host-side bind mount target for the DB. Set by the CLI when starting
-  // the docker container so the dashboard can show the user where the DB
-  // lives on their machine rather than the in-container `/data/observe.db`.
-  // Falls back to `dbPath` in local mode (where they're already the same).
-  hostDbPath: resolveHostDbPath(
-    process.env.OBSERVE_AI_HOST_DB_PATH,
-    process.env.OBSERVE_AI_DB_PATH,
-  ),
-  // Directory for persistent server state outside the SQLite DB —
-  // currently just the models.dev pricing cache. Derived from dbPath so
-  // the docker volume mount covers both files.
-  dataDir: dirname(resolve(process.env.OBSERVE_AI_DB_PATH || '../../data/observe.db')),
-  storageAdapter: process.env.OBSERVE_AI_STORAGE_ADAPTER || 'sqlite',
+  // Holds control.db, one directory per tenant, and the model price cache.
+  dataDir,
   clientDistPath: process.env.OBSERVE_AI_CLIENT_DIST_PATH || '',
   devClientPort: parseInt(process.env.OBSERVE_AI_DEV_CLIENT_PORT || '5174', 10),
 
@@ -93,8 +92,9 @@ export const config = {
       (process.env.OBSERVE_AI_ALLOW_DB_RESET || 'backup').toLowerCase()
     ] ?? ('deny' as const),
 
-  // Auto-shutdown: <= 0 disables, > 0 is delay in ms after last consumer disconnects
-  shutdownDelayMs: parseInt(process.env.OBSERVE_AI_SHUTDOWN_DELAY_MS || '30000', 10),
+  // Stop this long after the last client leaves. Off unless asked for: the
+  // plugin's own launcher asks, a shared server must not.
+  shutdownDelayMs: parseInt(process.env.OBSERVE_AI_SHUTDOWN_DELAY_MS || '0', 10),
   // Consumer tracker tuning
   consumerTtlMs: 30_000,
   sweepIntervalMs: 10_000,

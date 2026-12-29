@@ -1,3 +1,6 @@
+import { realpath } from 'node:fs/promises'
+import { sep } from 'node:path'
+
 export interface BindMountBase {
   host: string
   container: string
@@ -30,4 +33,27 @@ export function resolveTranscriptPath(hostPath: string, bases: BindMountBase[]):
     }
   }
   return hostPath
+}
+
+/**
+ * Resolve a session's transcript to a file this server may read, or null.
+ *
+ * The path came from whoever sent the event, so it is a claim: it has to land,
+ * after symlinks, on a .jsonl file inside one of the configured directories.
+ * Null covers "outside" and "missing" alike. Telling them apart would let a
+ * caller test which files exist on the server.
+ */
+export async function locateTranscript(
+  hostPath: string,
+  bases: BindMountBase[],
+): Promise<string | null> {
+  const real = await realpath(resolveTranscriptPath(hostPath, bases)).catch(() => null)
+  if (!real?.endsWith('.jsonl')) return null
+  for (const base of bases) {
+    const configured = base.container || base.host
+    if (!configured) continue
+    const root = await realpath(configured).catch(() => null)
+    if (root && real.startsWith(root + sep)) return real
+  }
+  return null
 }

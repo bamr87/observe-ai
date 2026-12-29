@@ -29,10 +29,14 @@ export class SqliteAdapter implements EventStore {
     this.db = new Database(dbPath)
 
     // PRAGMAs
+    this.db.pragma('busy_timeout = 5000')
+    // Lets retention hand freed pages back in small steps. It only takes effect
+    // on a database with no tables yet, so it comes first.
+    this.db.pragma('auto_vacuum = INCREMENTAL')
     this.db.pragma('journal_mode = WAL')
     this.db.pragma('synchronous = NORMAL')
     this.db.pragma('foreign_keys = ON')
-    this.db.pragma('cache_size = -64000') // 64MB cache (default 2MB)
+    this.db.pragma('cache_size = -8000') // 8 MB each: one server holds many of these
     this.db.pragma('temp_store = MEMORY')
     this.db.pragma('mmap_size = 30000000') // 30MB memory-mapped I/O
 
@@ -1333,6 +1337,50 @@ export class SqliteAdapter implements EventStore {
     const sessionRow = this.db.prepare('SELECT COUNT(*) as c FROM sessions').get() as { c: number }
     const eventRow = this.db.prepare('SELECT COUNT(*) as c FROM events').get() as { c: number }
     return { sessionCount: sessionRow.c, eventCount: eventRow.c }
+  }
+
+  /** Delete up to `limit` events stored before `cutoff`. Returns how many went. */
+  pruneEvents(cutoff: number, limit: number): number {
+    // Ids rise with arrival, so the oldest rows are the first rows. The server's
+    // own clock decides: `timestamp` is whatever the sender claimed.
+    const rows = (
+      this.db
+        .prepare('SELECT id, agent_id, created_at FROM events ORDER BY id LIMIT ?')
+        .all(limit) as { id: number; agent_id: string; created_at: number }[]
+    ).filter((r) => r.created_at < cutoff)
+    if (rows.length === 0) return 0
+    this.db.transaction(() => {
+      const del = this.db.prepare('DELETE FROM events WHERE id = ?')
+      for (const r of rows) del.run(r.id)
+      this.deleteAgentsForRemovedEvents([...new Set(rows.map((r) => r.agent_id))])
+    })()
+    return rows.length
+  }
+
+  /** Delete sessions that have no events left and were last active before `cutoff`. */
+  pruneEmptySessions(cutoff: number): number {
+    return this.db
+      .prepare(
+        `DELETE FROM sessions WHERE COALESCE(last_activity, started_at) < ?
+           AND NOT EXISTS (SELECT 1 FROM events WHERE session_id = sessions.id)`,
+      )
+      .run(cutoff).changes
+  }
+
+  /** Give up to `pages` free pages back to the disk. True while more remain. */
+  releasePages(pages: number): boolean {
+    this.db.pragma(`incremental_vacuum(${pages})`)
+    const mode = this.db.pragma('auto_vacuum', { simple: true })
+    return mode === 2 && (this.db.pragma('freelist_count', { simple: true }) as number) > 0
+  }
+
+  /** A consistent copy, taken while the database is in use. */
+  async backup(to: string): Promise<void> {
+    await this.db.backup(to)
+  }
+
+  close(): void {
+    this.db.close()
   }
 
   async vacuum(): Promise<void> {

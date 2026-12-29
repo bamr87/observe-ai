@@ -31,9 +31,14 @@ import {
 } from '../services/background-tick'
 import { config } from '../config'
 import { apiError } from '../errors'
+import { applyContentMode } from '../platform/redact'
+import type { Platform } from '../platform/platform'
+import type { Tenant } from '../platform/control-db'
 
 type Env = {
   Variables: {
+    platform: Platform
+    tenant: Tenant
     store: EventStore
     broadcastToSession: (sessionId: string, msg: object) => void
     broadcastToAll: (msg: object) => void
@@ -49,6 +54,15 @@ router.post('/events', async (c) => {
   const broadcastToSession = c.get('broadcastToSession')
   const broadcastToAll = c.get('broadcastToAll')
   const broadcastActivity = c.get('broadcastActivity')
+  const { metrics } = c.get('platform')
+  const tenant = c.get('tenant')
+
+  const refusal = c.get('platform').ingestRefusal(tenant)
+  if (refusal) {
+    metrics.rejected.inc({ tenant: tenant.id, reason: refusal.reason })
+    if (refusal.status === 429) c.header('Retry-After', '60')
+    return apiError(c, refusal.status, refusal.message)
+  }
 
   let raw: unknown
   try {
@@ -70,6 +84,13 @@ router.post('/events', async (c) => {
     throw err
   }
 
+  // Hash what was sent, then keep only what this tenant allows. In metadata mode
+  // two different prompts look alike once stripped, so the order matters.
+  const signatureHash = computeEventSignature(envelope, timestamp)
+  const allowed = applyContentMode(envelope, tenant.settings.content)
+  envelope = allowed.envelope
+  if (allowed.redactions) metrics.redactions.inc({ tenant: tenant.id }, allowed.redactions)
+
   if (LOG_LEVEL === 'debug' || LOG_LEVEL === 'trace') {
     const payloadStr = JSON.stringify(envelope.payload)
     const trimmed = LOG_LEVEL === 'trace' ? payloadStr : payloadStr.slice(0, 500)
@@ -82,7 +103,6 @@ router.post('/events', async (c) => {
   // Hash (session_id, agent_id, hook_name, cwd, payload, _meta, flags) plus a
   // 5-second timestamp bucket. Misconfigured plugin setups that fire the same
   // hook twice land in the same bucket; identical content >5s apart does not.
-  const signatureHash = computeEventSignature(envelope, timestamp)
   const existing = await c.get('store').findEventBySignatureHash(signatureHash)
   if (existing) {
     console.log(
@@ -171,6 +191,7 @@ router.post('/events', async (c) => {
         signatureHash,
       })
       eventId = inserted.eventId
+      metrics.events.inc({ tenant: tenant.id })
     } catch (err) {
       // Race: another concurrent identical POST inserted the row between
       // the pre-check and our INSERT. UNIQUE constraint surfaces here as
@@ -203,8 +224,13 @@ router.post('/events', async (c) => {
       const wasJustCleared = pendingTransition === 'cleared'
       if (wasPending === null || wasJustCleared) pendingTransition = 'set'
     }
+    // An event after the end means the session was resumed.
+    const resumed =
+      !flags.stopsSession && session?.stopped_at != null && timestamp > Number(session.stopped_at)
     if (flags.stopsSession) {
       await store.stopSession(envelope.sessionId, timestamp)
+    } else if (resumed) {
+      await store.updateSessionStatus(envelope.sessionId, 'active')
     }
 
     // ---- Step 7: compose response (callbacks) ----------------------------
@@ -252,6 +278,11 @@ router.post('/events', async (c) => {
         type: 'session_update',
         data: { id: envelope.sessionId, status: 'stopped' },
       })
+    } else if (resumed) {
+      broadcastToAll({
+        type: 'session_update',
+        data: { id: envelope.sessionId, status: 'active' },
+      })
     }
     if (pendingTransition === 'set') {
       broadcastToAll({
@@ -274,8 +305,7 @@ router.post('/events', async (c) => {
     return c.json(responseBody, 201)
   } catch (error) {
     console.error('Error processing event:', error)
-    const message = error instanceof Error ? error.message : String(error)
-    return apiError(c, 500, 'Failed to process event', { details: message })
+    return apiError(c, 500, 'Failed to process event')
   }
 })
 

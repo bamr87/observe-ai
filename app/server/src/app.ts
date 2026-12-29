@@ -1,19 +1,23 @@
 // app/server/src/app.ts
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
 import { serveStatic } from '@hono/node-server/serve-static'
 import path from 'path'
 import fs from 'fs'
-import type { EventStore } from './storage/types'
 import { config } from './config'
 import { resolveCorsOrigin } from './cors'
+import { apiError } from './errors'
+import { gate, perimeter, type AppEnv } from './platform/gate'
+import { adminRouter, loginRouter } from './platform/routes'
+import type { Platform } from './platform/platform'
 
 import eventsRouter from './routes/events'
 import filtersRouter from './routes/filters'
 import projectsRouter from './routes/projects'
 import sessionsRouter from './routes/sessions'
 import agentsRouter from './routes/agents'
-import adminRouter from './routes/admin'
+import adminDataRouter from './routes/admin'
 import healthRouter from './routes/health'
 import consumerRouter from './routes/consumer'
 import callbacksRouter from './routes/callbacks'
@@ -22,40 +26,54 @@ import changelogRouter from './routes/changelog'
 import transcriptStatsRouter from './routes/transcript-stats'
 import modelsRouter from './routes/models'
 
-type Env = {
-  Variables: {
-    store: EventStore
-    broadcastToSession: (sessionId: string, msg: object) => void
-    broadcastToAll: (msg: object) => void
-    broadcastActivity: (sessionId: string, eventId: number, projectId: number | null) => void
-  }
-}
+export function createApp(platform: Platform) {
+  const app = new Hono<AppEnv>()
 
-export function createApp(
-  store: EventStore,
-  broadcastToSession: (sessionId: string, msg: object) => void,
-  broadcastToAll: (msg: object) => void,
-  broadcastActivity: (sessionId: string, eventId: number, projectId: number | null) => void,
-) {
-  const app = new Hono<Env>()
-
-  app.use('*', cors({ origin: resolveCorsOrigin(config.corsAllowedOrigins ?? []) }))
-
-  // Inject store and broadcast into all routes
   app.use('*', async (c, next) => {
-    c.set('store', store)
-    c.set('broadcastToSession', broadcastToSession)
-    c.set('broadcastToAll', broadcastToAll)
-    c.set('broadcastActivity', broadcastActivity)
+    const done = platform.metrics.requests.startTimer()
     await next()
+    done({ method: c.req.method, permission: c.get('permission') ?? 'none', status: c.res.status })
   })
+  app.use('*', perimeter())
+  app.use('*', cors({ origin: resolveCorsOrigin(config.corsAllowedOrigins ?? []) }))
+  app.use(
+    '*',
+    bodyLimit({
+      maxSize: config.maxBodyBytes,
+      onError: (c) => apiError(c, 413, `The body is over ${config.maxBodyBytes} bytes`),
+    }),
+  )
 
+  // Open to anyone: liveness, readiness, and the way in.
+  app.get('/healthz', (c) => c.json({ ok: true }))
+  app.get('/readyz', (c) => {
+    const ok = platform.ready()
+    return c.json({ ok }, ok ? 200 : 503)
+  })
+  app.route('/api', healthRouter(platform))
+  app.route('/', loginRouter(platform))
+
+  // Everything below needs a credential.
+  app.use('/api/*', gate(platform))
+  app.use('/metrics', gate(platform))
+
+  app.get('/metrics', async (c) => {
+    const { metrics, stores, control } = platform
+    metrics.openStores.set(stores.openCount())
+    metrics.dbBytes.reset()
+    for (const t of control.listTenants()) {
+      metrics.dbBytes.set({ tenant: t.id }, stores.sizeBytes(t.id))
+    }
+    return c.text(await metrics.registry.metrics(), 200, {
+      'Content-Type': metrics.registry.contentType,
+    })
+  })
+  app.route('/api', adminRouter(platform))
   app.route('/api', eventsRouter)
   app.route('/api', projectsRouter)
   app.route('/api', sessionsRouter)
   app.route('/api', agentsRouter)
-  app.route('/api', adminRouter)
-  app.route('/api', healthRouter)
+  app.route('/api', adminDataRouter)
   app.route('/api', consumerRouter)
   app.route('/api', callbacksRouter)
   app.route('/api', notificationsRouter)
@@ -65,30 +83,20 @@ export function createApp(
   app.route('/api', modelsRouter)
 
   // Global error handler — catches any uncaught exception from a route
-  // handler and returns a JSON error response so the UI can surface it
-  // via a toast. Always logs the full error server-side for debugging.
+  // handler. The detail stays in the server's log: it can hold a file path or
+  // a query, and the caller may be another company's user.
   app.onError((err, c) => {
-    console.error('[server] Unhandled error:', err)
-    const message = err instanceof Error ? err.message : String(err)
-    return c.json(
-      {
-        error: {
-          message: 'Internal server error',
-          details: message,
-          path: c.req.path,
-        },
-      },
-      500,
-    )
+    console.error(`[server] ${c.req.method} ${c.req.path} failed:`, err)
+    return c.json({ error: { message: 'Internal server error', path: c.req.path } }, 500)
   })
+
+  // Return 404 for unmatched API routes before the SPA fallback
+  app.all('/api/*', (c) => apiError(c, 404, 'Not found'))
 
   // Serve built client static files when clientDistPath is configured
   const clientDistPath = config.clientDistPath
   if (clientDistPath && fs.existsSync(clientDistPath)) {
     app.use('/*', serveStatic({ root: path.relative(process.cwd(), clientDistPath) }))
-
-    // Return 404 for unmatched API routes before SPA fallback
-    app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
 
     // SPA fallback: serve index.html for all non-API routes
     const indexHtml = fs.readFileSync(path.join(clientDistPath, 'index.html'), 'utf8')

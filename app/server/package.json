@@ -1,5 +1,5 @@
 {
-  "name": "app-server",
+  "name": "observe-ai-server",
   "version": "1.0.0",
   "type": "module",
   "scripts": {
@@ -7,25 +7,24 @@
     "start": "tsx src/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "fmt": "prettier --write src/"
+    "fmt": "prettier --write src/",
+    "typecheck": "tsc --noEmit -p .",
+    "cli": "tsx src/cli.ts"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/node": "^25.5.0",
-    "tsx": "^4.21.0",
-    "vitest": "^3.2.4"
+    "@types/better-sqlite3": "*",
+    "@types/node": "*",
+    "tsx": "*",
+    "typescript": "*",
+    "vitest": "*",
+    "@types/ws": "*"
   },
   "dependencies": {
-    "@hono/node-server": "^1.19.11",
-    "@types/ws": "^8.18.1",
-    "better-sqlite3": "^12.11.1",
-    "hono": "^4.12.9",
-    "re2js": "^2.6.1",
-    "ws": "^8.20.0"
-  },
-  "allowScripts": {
-    "better-sqlite3@12.11.1": true,
-    "esbuild@0.27.4": true,
-    "fsevents@2.3.3": true
+    "@hono/node-server": "*",
+    "better-sqlite3": "*",
+    "hono": "*",
+    "@prometheus-io/client": "*",
+    "re2js": "*",
+    "ws": "*"
   }
 }

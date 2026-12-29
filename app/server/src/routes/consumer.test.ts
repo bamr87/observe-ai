@@ -1,8 +1,10 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { Hono } from 'hono'
+import type { Principal } from '../platform/control-db'
+import { testPrincipal } from '../test-context'
 
 describe('consumer routes', () => {
-  let app: Hono
+  let app: Hono<{ Variables: { principal: Principal } }>
   let trackerMock: {
     heartbeat: ReturnType<typeof vi.fn>
     deregister: ReturnType<typeof vi.fn>
@@ -19,6 +21,10 @@ describe('consumer routes', () => {
 
     const { default: consumerRouter } = await import('./consumer')
     app = new Hono()
+    app.use('*', async (c, next) => {
+      c.set('principal', testPrincipal)
+      await next()
+    })
     app.route('/api', consumerRouter)
   })
 
@@ -36,7 +42,7 @@ describe('consumer routes', () => {
       expect(res.status).toBe(200)
       const body = await res.json()
       expect(body).toEqual({ ok: true, activeConsumers: 1 })
-      expect(trackerMock.heartbeat).toHaveBeenCalledWith('mcp-123')
+      expect(trackerMock.heartbeat).toHaveBeenCalledWith('testtoken000:mcp-123')
     })
 
     test('returns 400 when id is missing', async () => {
@@ -63,7 +69,7 @@ describe('consumer routes', () => {
       expect(res.status).toBe(200)
       const body = await res.json()
       expect(body).toEqual({ ok: true, activeConsumers: 2, activeClients: 1 })
-      expect(trackerMock.deregister).toHaveBeenCalledWith('mcp-123')
+      expect(trackerMock.deregister).toHaveBeenCalledWith('testtoken000:mcp-123')
     })
 
     test('returns 400 when id is missing', async () => {

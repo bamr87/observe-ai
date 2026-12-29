@@ -2,9 +2,14 @@ import { describe, test, expect, beforeEach } from 'vitest'
 import { Hono } from 'hono'
 import { SqliteAdapter } from '../storage/sqlite-adapter'
 import type { EventStore } from '../storage/types'
+import type { Tenant } from '../platform/control-db'
+import type { Platform } from '../platform/platform'
+import { testPlatform, testTenant } from '../test-context'
 
 type Env = {
   Variables: {
+    platform: Platform
+    tenant: Tenant
     store: EventStore
     broadcastToSession: (sessionId: string, msg: object) => void
     broadcastToAll: (msg: object) => void
@@ -25,8 +30,11 @@ beforeEach(async () => {
   activityPings = []
 
   const { default: eventsRouter } = await import('./events')
+  const platform = testPlatform()
   app = new Hono<Env>()
   app.use('*', async (c, next) => {
+    c.set('platform', platform)
+    c.set('tenant', testTenant)
     c.set('store', store as unknown as EventStore)
     c.set('broadcastToSession', (sessionId, msg) => sessionBroadcasts.push({ sessionId, msg }))
     c.set('broadcastToAll', (msg) => allBroadcasts.push(msg))

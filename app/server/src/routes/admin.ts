@@ -1,11 +1,15 @@
 // app/server/src/routes/admin.ts
 import { Hono } from 'hono'
-import { copyFileSync, statSync } from 'fs'
-import type { EventStore } from '../storage/types'
+import { readdirSync, statSync, unlinkSync } from 'fs'
+import { basename, dirname, join } from 'path'
+import type { SqliteAdapter } from '../storage/sqlite-adapter'
 import { apiError } from '../errors'
-import { config } from '../config'
+import { config, hostPathOf } from '../config'
+import type { Principal } from '../platform/control-db'
 
-type Env = { Variables: { store: EventStore } }
+type Env = { Variables: { store: SqliteAdapter; dbPath: string; principal: Principal } }
+
+const KEEP_BACKUPS = 3
 
 const router = new Hono<Env>()
 
@@ -14,19 +18,21 @@ router.get('/db/stats', async (c) => {
   const store = c.get('store')
   let sizeBytes = 0
   try {
-    sizeBytes = statSync(config.dbPath).size
+    sizeBytes = statSync(c.get('dbPath')).size
   } catch {
     // File may not exist yet in edge cases (fresh install, reset mid-request);
     // fall through with 0 rather than erroring the whole endpoint.
   }
   const { sessionCount, eventCount } = await store.getDbStats()
-  return c.json({ dbPath: config.dbPath, sizeBytes, sessionCount, eventCount })
+  // Where files live is the operator's business, not the tenant's.
+  const dbPath = c.get('principal').role === 'operator' ? hostPathOf(c.get('dbPath')) : ''
+  return c.json({ dbPath, sizeBytes, sessionCount, eventCount })
 })
 
 // POST /sessions/bulk-delete — delete multiple sessions and VACUUM
 // Body: { sessionIds: string[] }
 router.post('/sessions/bulk-delete', async (c) => {
-  const body = await c.req.json().catch(() => null)
+  const body = (await c.req.json().catch(() => null)) as { sessionIds?: unknown } | null
   const ids = body?.sessionIds
   if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
     return apiError(c, 400, 'sessionIds must be an array of strings')
@@ -34,7 +40,7 @@ router.post('/sessions/bulk-delete', async (c) => {
   const store = c.get('store')
   let sizeBefore = 0
   try {
-    sizeBefore = statSync(config.dbPath).size
+    sizeBefore = statSync(c.get('dbPath')).size
   } catch {
     // See /db/stats — tolerate a missing file rather than 500.
   }
@@ -53,7 +59,7 @@ router.post('/sessions/bulk-delete', async (c) => {
   await store.vacuum()
   let sizeAfter = 0
   try {
-    sizeAfter = statSync(config.dbPath).size
+    sizeAfter = statSync(c.get('dbPath')).size
   } catch {
     // See above.
   }
@@ -104,11 +110,19 @@ router.delete('/data', async (c) => {
   }
 
   if (policy === 'backup') {
-    const dbPath = config.dbPath
+    const dbPath = c.get('dbPath')
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
     const backupPath = dbPath.replace(/\.db$/, `-${timestamp}.bak.db`)
     try {
-      copyFileSync(dbPath, backupPath)
+      // SQLite's own backup: copying the file alone leaves out the newest
+      // writes, which are still in the write-ahead log.
+      await store.backup(backupPath)
+      const older = readdirSync(dirname(dbPath))
+        .filter((f) => f.endsWith('.bak.db') && f !== basename(backupPath))
+        .sort()
+      for (const f of older.slice(0, Math.max(0, older.length - KEEP_BACKUPS + 1))) {
+        unlinkSync(join(dirname(dbPath), f))
+      }
       console.log(`[admin] Database backed up to ${backupPath}`)
     } catch (err) {
       console.error('[admin] Failed to create database backup:', err)

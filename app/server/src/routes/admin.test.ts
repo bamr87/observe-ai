@@ -1,14 +1,20 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest'
 import { Hono } from 'hono'
 import type { EventStore } from '../storage/types'
+import type { Principal } from '../platform/control-db'
+import { testPrincipal } from '../test-context'
 
 type Env = {
   Variables: {
+    principal: Principal
+    dbPath: string
     store: EventStore
     broadcastToSession: (sessionId: string, msg: object) => void
     broadcastToAll: (msg: object) => void
   }
 }
+
+const dbPath = '/tmp/does-not-exist-db-for-tests.db'
 
 describe('admin routes — DELETE endpoints return counts', () => {
   let app: Hono<Env>
@@ -27,14 +33,16 @@ describe('admin routes — DELETE endpoints return counts', () => {
     vi.doMock('../config', () => ({
       config: {
         allowDbReset: 'allow',
-        dbPath: '/tmp/test.db',
       },
+      hostPathOf: (p: string) => p,
     }))
 
     const { default: adminRouter } = await import('./admin')
     app = new Hono<Env>()
     app.use('*', async (c, next) => {
       c.set('store', mockStore as unknown as EventStore)
+      c.set('principal', testPrincipal)
+      c.set('dbPath', dbPath)
       c.set('broadcastToAll', vi.fn())
       c.set('broadcastToSession', vi.fn())
       await next()
@@ -107,13 +115,16 @@ describe('admin routes — DELETE /data policy', () => {
   async function buildApp(policy: string) {
     vi.resetModules()
     vi.doMock('../config', () => ({
-      config: { allowDbReset: policy, dbPath: '/tmp/test.db' },
+      config: { allowDbReset: policy },
+      hostPathOf: (p: string) => p,
     }))
 
     const { default: adminRouter } = await import('./admin')
     const app = new Hono<Env>()
     app.use('*', async (c, next) => {
       c.set('store', mockStore as unknown as EventStore)
+      c.set('principal', testPrincipal)
+      c.set('dbPath', dbPath)
       c.set('broadcastToAll', vi.fn())
       c.set('broadcastToSession', vi.fn())
       await next()
@@ -155,13 +166,16 @@ describe('admin routes — DB stats + bulk session delete', () => {
     // Point config at a file that doesn't exist so statSync throws and
     // the route falls back to sizeBytes=0 — tests stay hermetic.
     vi.doMock('../config', () => ({
-      config: { allowDbReset: 'allow', dbPath: '/tmp/does-not-exist-db-for-tests.db' },
+      config: { allowDbReset: 'allow' },
+      hostPathOf: (p: string) => p,
     }))
 
     const { default: adminRouter } = await import('./admin')
     app = new Hono<Env>()
     app.use('*', async (c, next) => {
       c.set('store', mockStore as unknown as EventStore)
+      c.set('principal', testPrincipal)
+      c.set('dbPath', dbPath)
       c.set('broadcastToAll', vi.fn())
       c.set('broadcastToSession', vi.fn())
       await next()
@@ -176,7 +190,7 @@ describe('admin routes — DB stats + bulk session delete', () => {
     const body = await res.json()
     expect(body.sessionCount).toBe(12)
     expect(body.eventCount).toBe(34567)
-    expect(body.dbPath).toBe('/tmp/does-not-exist-db-for-tests.db')
+    expect(body.dbPath).toBe(dbPath)
     expect(body.sizeBytes).toBe(0)
   })
 

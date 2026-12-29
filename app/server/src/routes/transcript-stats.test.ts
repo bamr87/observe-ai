@@ -1,9 +1,11 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest'
 import { Hono } from 'hono'
-import { writeFileSync, mkdtempSync, chmodSync } from 'node:fs'
+import { writeFileSync, mkdtempSync, chmodSync, symlinkSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { EventStore } from '../storage/types'
+import type { Tenant } from '../platform/control-db'
+import { testTenant } from '../test-context'
 
 // Use vi.hoisted so the mocked config object is mutable across tests.
 // dataDir is required for the pricing module's disk cache; share one
@@ -26,8 +28,8 @@ vi.mock('../config', () => ({
 // Import after the mock is set up.
 import transcriptStatsRouter from './transcript-stats'
 
-function makeApp(store: Partial<EventStore>) {
-  const app = new Hono<{ Variables: { store: EventStore } }>()
+function makeApp(store: Partial<EventStore>, tenant: Tenant = testTenant) {
+  const app = new Hono<{ Variables: { store: EventStore; tenant: Tenant } }>()
   app.use('*', async (c, next) => {
     // Default getAgentsForSession to empty so non-200 paths still satisfy
     // the route's call signature when individual tests don't override it.
@@ -36,6 +38,7 @@ function makeApp(store: Partial<EventStore>) {
       ...store,
     } as EventStore
     c.set('store', merged)
+    c.set('tenant', tenant)
     await next()
   })
   app.route('/api', transcriptStatsRouter)
@@ -84,7 +87,7 @@ function writeFixture(): string {
 describe('GET /api/sessions/:sessionId/transcript-stats', () => {
   beforeEach(() => {
     transcriptConfig.enabled = true
-    transcriptConfig.bases = []
+    transcriptConfig.bases = [{ agentClass: 'claude-code', host: tmpdir(), container: '' }]
     transcriptConfig.maxFileBytes = 100 * 1024 * 1024
     // Mock models.dev fetch so pricing resolves deterministically.
     vi.stubGlobal(
@@ -193,8 +196,9 @@ describe('GET /api/sessions/:sessionId/transcript-stats', () => {
     }))
     vi.resetModules()
     const reloaded = (await import('./transcript-stats')).default
-    const app = new Hono<{ Variables: { store: EventStore } }>()
+    const app = new Hono<{ Variables: { store: EventStore; tenant: Tenant } }>()
     app.use('*', async (c, next) => {
+      c.set('tenant', testTenant)
       c.set('store', {
         getSessionTranscriptPath: async () => path,
         getAgentsForSession: async () => [],
@@ -208,5 +212,58 @@ describe('GET /api/sessions/:sessionId/transcript-stats', () => {
     expect(body.error).toBe('parse_error')
     expect(body.message).toContain('boom')
     vi.doUnmock('../transcript-parser')
+  })
+})
+
+describe('transcript reads stay inside the configured directories', () => {
+  const statsFor = async (path: string, tenant = testTenant) =>
+    makeApp({ getSessionTranscriptPath: async () => path }, tenant).request(
+      '/api/sessions/s/transcript-stats',
+    )
+
+  test('a path elsewhere, a symlink out, and a missing file all answer alike', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jail-'))
+    const outside = join(process.cwd(), `outside-${process.pid}.jsonl`)
+    writeFileSync(outside, MINIMAL_FIXTURE.map((r) => JSON.stringify(r)).join('\n'))
+    symlinkSync(outside, join(dir, 'link.jsonl'))
+    try {
+      const answers = []
+      for (const path of [
+        outside,
+        join(dir, 'link.jsonl'),
+        join(dir, 'missing.jsonl'),
+        `${dir}/../../etc/passwd`,
+        '/etc/passwd',
+      ]) {
+        const res = await statsFor(path)
+        answers.push([res.status, await res.text()])
+      }
+      expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1)
+      expect(answers[0][0]).toBe(404)
+    } finally {
+      unlinkSync(outside)
+    }
+  })
+
+  test('a tenant without the setting gets nothing, even for a readable file', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'jail-')), 'ok.jsonl')
+    writeFileSync(path, MINIMAL_FIXTURE.map((r) => JSON.stringify(r)).join('\n'))
+    expect((await statsFor(path)).status).toBe(200)
+    const off = { ...testTenant, settings: { ...testTenant.settings, transcripts: false } }
+    expect((await statsFor(path, off)).status).toBe(404)
+  })
+
+  test('metadata mode returns the figures without the prompt text', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'jail-')), 'ok.jsonl')
+    writeFileSync(path, MINIMAL_FIXTURE.map((r) => JSON.stringify(r)).join('\n'))
+    const meta = {
+      ...testTenant,
+      settings: { ...testTenant.settings, content: 'metadata' as const },
+    }
+    const full = (await (await statsFor(path)).json()) as any
+    const stripped = (await (await statsFor(path, meta)).json()) as any
+    expect(full.prompts[0].text).toBe('hi')
+    expect(stripped.prompts[0].text).toBe('')
+    expect(stripped.summary.totalCalls).toBe(full.summary.totalCalls)
   })
 })

@@ -2,10 +2,12 @@ import { Hono } from 'hono'
 import { promises as fs } from 'node:fs'
 import type { EventStore } from '../storage/types'
 import { config } from '../config'
-import { resolveTranscriptPath } from '../services/transcript-path'
+import { locateTranscript } from '../services/transcript-path'
 import { parseSessionTranscripts } from '../transcript-parser'
+import type { Tenant } from '../platform/control-db'
+import { redactValue } from '../platform/redact'
 
-type Env = { Variables: { store: EventStore } }
+type Env = { Variables: { store: EventStore; tenant: Tenant } }
 
 const router = new Hono<Env>()
 
@@ -21,6 +23,14 @@ router.get('/sessions/:sessionId/transcript-stats', async (c) => {
     )
   }
 
+  const { settings } = c.get('tenant')
+  if (!settings.transcripts) {
+    return c.json(
+      { error: 'disabled', message: 'Reading transcripts is turned off for this tenant.' },
+      404,
+    )
+  }
+
   const sessionId = c.req.param('sessionId')
   const store = c.get('store')
   const hostPath = await store.getSessionTranscriptPath(sessionId)
@@ -28,25 +38,10 @@ router.get('/sessions/:sessionId/transcript-stats', async (c) => {
     return c.json({ error: 'no_transcript', message: 'No transcript path found for session.' }, 404)
   }
 
-  const resolved = resolveTranscriptPath(hostPath, config.transcriptStats.bases)
-
-  let stat
-  try {
-    stat = await fs.stat(resolved)
-  } catch (err: any) {
-    if (err?.code === 'ENOENT') {
-      return c.json({ error: 'file_not_found', message: 'Transcript file not found.' }, 404)
-    }
-    if (err?.code === 'EACCES') {
-      return c.json(
-        {
-          error: 'file_unreadable',
-          message: `Transcript file exists but is not readable by the server process: ${err.message}`,
-        },
-        403,
-      )
-    }
-    throw err
+  const resolved = await locateTranscript(hostPath, config.transcriptStats.bases)
+  const stat = resolved ? await fs.stat(resolved).catch(() => null) : null
+  if (!resolved || !stat) {
+    return c.json({ error: 'file_not_found', message: 'Transcript file not found.' }, 404)
   }
 
   if (stat.size > config.transcriptStats.maxFileBytes) {
@@ -63,7 +58,11 @@ router.get('/sessions/:sessionId/transcript-stats', async (c) => {
 
   try {
     const stats = await parseSessionTranscripts(sessionId, store, resolved)
-    return c.json(stats, 200)
+    // The figures come from counters, but each prompt carries its text.
+    if (settings.content === 'metadata') {
+      return c.json({ ...stats, prompts: stats.prompts.map((p) => ({ ...p, text: '' })) }, 200)
+    }
+    return c.json(settings.content === 'full' ? stats : redactValue(stats, () => {}), 200)
   } catch (err: any) {
     if (err?.code === 'EACCES') {
       return c.json(
