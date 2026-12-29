@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Dependencies float, so a week without commits can still break the build.
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: server, dir: app/server, run: npm run typecheck && npm test }
+          - { name: client, dir: app/client, run: npm run typecheck && npm test && npm run build }
+          - { name: hooks and collectors, dir: ., run: npm run fmt:check && npm run test:scripts && node scripts/check-hooks.mjs --offline }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm install --no-package-lock --no-audit --no-fund
+      - if: matrix.dir != '.'
+        working-directory: ${{ matrix.dir }}
+        run: npm install --no-package-lock --no-audit --no-fund
+      - working-directory: ${{ matrix.dir }}
+        run: ${{ matrix.run }}
+
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck stack/init.sh stack/setup/*.sh scripts/*.sh
+
+  stack:
+    name: image and stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: docker build -t observe-ai:ci .
+      - run: node stack/smoke.mjs
+        env: { OBSERVE_AI_IMAGE: observe-ai:ci }

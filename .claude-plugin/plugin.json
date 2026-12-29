@@ -1,7 +1,7 @@
 {
   "name": "observe-ai",
   "version": "1.0.0-alpha.1",
-  "description": "Real-time observability dashboard for Claude Code agents",
+  "description": "Live, searchable record of what your coding agents do, for one person or many teams",
   "author": {
     "name": "bash-365"
   },

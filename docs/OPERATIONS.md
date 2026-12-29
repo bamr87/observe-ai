@@ -1,0 +1,145 @@
+# Operations
+
+How to run Observe AI for other people. For your own machine, the plugin does all of this.
+
+## Start
+
+```bash
+cd stack
+./init.sh metrics logs traces
+docker compose up -d
+```
+
+`init.sh` writes `stack/.env`: the parts to run, and a generated password for each service. Keep that file; it is the only copy. Run `init.sh` again with other parts to change them. Passwords that exist are kept.
+
+| Part | Adds | Memory |
+| --- | --- | --- |
+| always | The dashboard | 1 GB at most |
+| `metrics` | Collector, Prometheus, Grafana | about 0.5 GB |
+| `logs` | Collector, Elasticsearch, Logstash, Kibana | about 4 GB |
+| `traces` | Collector, Phoenix | about 0.5 GB |
+| `containers` | Filebeat, which ships the output of labelled containers. It reads the container engine's socket and every container's logs. Needs `logs` | small |
+| `node` | node-exporter, for the machine's own CPU, disks and AMD GPU. Needs `metrics` | small |
+| `digest` | Session summaries by a model you run | small |
+
+| Page | Address | Sign in with |
+| --- | --- | --- |
+| Dashboard | <http://localhost:4990> | A token |
+| OpenTelemetry | <http://localhost:4991> | `OTLP_TOKEN`, as a bearer token |
+| Grafana | <http://localhost:4992> | `admin`, `GRAFANA_PASSWORD` |
+| Kibana | <http://localhost:4993> | `elastic`, `ELASTIC_PASSWORD` |
+| Phoenix | <http://localhost:4994> | `admin@localhost`, `PHOENIX_PASSWORD` |
+
+Everything listens on this machine only. `node stack/smoke.mjs` starts a throwaway copy, sends data through all of it, reads it back and removes it.
+
+## Serve it to other machines
+
+Put a reverse proxy with TLS in front of the dashboard, and set these in `stack/.env`:
+
+```bash
+OBSERVE_AI_PUBLIC_URL=https://observe.example.com
+OBSERVE_AI_TRUST_PROXY=1
+```
+
+The first makes the server answer to that name, mark cookies `Secure` and send HSTS. The second makes it believe `X-Forwarded-For`; set it only when every request comes through your proxy. The proxy must pass the `Host` header and WebSocket upgrades. With Caddy that is one line: `reverse_proxy 127.0.0.1:4990`.
+
+Leave the other pages on loopback and reach them through SSH or a VPN.
+
+## Tenants and tokens
+
+Sign in as the operator and open **Settings → Tenants**, or use the command line. It works whether or not the server is running:
+
+```bash
+alias oai='docker compose exec observe-ai node --import tsx src/cli.ts'
+oai tenant create acme --name "Acme"
+oai token create --tenant acme --role admin --name "Dana"
+oai token create --tenant acme --role ingest --name "build server"
+```
+
+| Role | May |
+| --- | --- |
+| `operator` | Everything, for every tenant |
+| `monitor` | Read the server's counters, for Prometheus |
+| `admin` | Read, change and delete the tenant's data, manage its tokens, retention and masking |
+| `member` | Read, and rename or label sessions |
+| `viewer` | Read |
+| `ingest` | Send events, and nothing else |
+
+A token is shown once. Suspending a tenant stops its tokens at once and keeps its data. Deleting one moves its data to `/data/deleted`; remove it there when you are sure.
+
+## Connect a machine
+
+Install the plugin, then set these where Claude Code runs. A machine with this address does not start a server of its own.
+
+```bash
+OBSERVE_AI_API_BASE_URL=https://observe.example.com/api
+OBSERVE_AI_TOKEN_FILE=/home/dana/.config/observe-ai/token   # an ingest token
+```
+
+For metrics, logs and traces, point Claude Code's own telemetry at the collector:
+
+```bash
+CLAUDE_CODE_ENABLE_TELEMETRY=1
+OTEL_METRICS_EXPORTER=otlp
+OTEL_LOGS_EXPORTER=otlp
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4991
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <OTLP_TOKEN>"
+OTEL_RESOURCE_ATTRIBUTES=tenant.id=acme
+```
+
+Traces also need `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` and `OTEL_TRACES_EXPORTER=otlp`. The tenant becomes a Prometheus label (`tenant`), an Elasticsearch data stream (`logs-observe.claude-acme`) and a Phoenix project (`acme/claude-code`).
+
+A container's output joins the logs when it carries the label `ai.observe.project`. `ai.observe.repo`, `ai.observe.stack` and `ai.observe.tenant` add to it. `LABEL_PREFIX` changes the prefix, for containers that already carry labels.
+
+## Session summaries
+
+Set `DIGEST_MODEL` in `stack/.env` to a model that an Ollama server has, and `DIGEST_MODEL_URL` if it is not on this machine. Then add the `digest` part. It covers one tenant, `DIGEST_TENANT`, and files a `SessionDigest` event in each session.
+
+Prompts and commands go to that model, so use one that you run yourself. With rootless Podman a container often cannot reach a service on the host. If the digest's log shows `UND_ERR_CONNECT_TIMEOUT`, give it an address on your network.
+
+## Back up and restore
+
+```bash
+oai backup /data/backups/$(date +%F)
+docker compose cp observe-ai:/data/backups ./backups
+```
+
+This is safe while the server runs. To restore, stop the server and put `control.db` and `tenants/` from the backup into the data volume. Tokens are part of the backup, as hashes.
+
+The stores have their own volumes. They hold telemetry with an end date: metrics 90 days or 2 GB, logs 14 to 90 days by kind, traces 90 days.
+
+## Upgrade
+
+Take a backup, read [CHANGELOG.md](../CHANGELOG.md), then:
+
+```bash
+git pull
+docker compose build --pull && docker compose up -d
+```
+
+Set `OBSERVE_AI_IMAGE` to a published version to skip the build. Versions of the stores are the defaults in `stack/compose.yml`; each can be set in `.env`.
+
+## Watch it
+
+`/metrics` answers to a `monitor` token. With the `metrics` part, Prometheus is already reading it, and three alerts are defined in `stack/prometheus/rules.yml`: a target is down, events are refused, and many bad credentials. Grafana shows them. Nothing sends them anywhere until you connect a contact point.
+
+## Limits to plan for
+
+- One server process per data directory. SQLite has one writer, so this scales by a bigger machine and by separate installations, not by replicas.
+- The server keeps 64 tenants' databases open at once and opens others on demand.
+- `node stack/smoke.mjs` proves function, not load. No load test has been run yet.
+
+## Use it as a submodule
+
+The repository does not assume where it is checked out, and nothing outside it is needed.
+
+```bash
+git submodule add https://github.com/bash-365/observe-ai.git projects/observe-ai
+```
+
+Keep settings of your own out of the submodule: write the environment file elsewhere with `ENV_FILE=<path> ./init.sh …` and start with `docker compose --env-file <path> -f projects/observe-ai/stack/compose.yml up -d`. `OBSERVE_AI_NETWORK` names the network. The services answer there to plain names such as `prometheus`, so do not join it to a network that has those names already. `compose.expose.yml` publishes Prometheus, Elasticsearch and the log intakes on loopback for tools that query them.
+
+## Licenses of the stores
+
+Observe AI is MIT. The programs that `stack/` starts are not part of it. As of December 2026, Phoenix is under the Elastic License 2.0, Elasticsearch and Kibana offer that license among others, and Grafana is under the AGPL. The Elastic License does not allow giving third parties the software as a hosted service. Running the stack for your own organization is fine. Before you sell access to these pages, get legal advice, or leave the parts out: the dashboard does not need them.

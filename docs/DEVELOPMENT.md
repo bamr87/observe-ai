@@ -1,116 +1,43 @@
-# Development Guide
+# Development
 
-Detailed reference for developing observe-ai locally. For quick start, see [AGENTS.md](../AGENTS.md).
+[AGENTS.md](../AGENTS.md) has the commands and the rules. This page has the background.
 
-## Architecture
+## The path of an event
 
-```
-Claude Code Hooks  ->  hook.sh  ->  observe_cli.mjs  ->  API Server (SQLite)  ->  React Dashboard
-    (stdin JSON)       (bash)       (HTTP POST)          (parse + store)         (WebSocket live)
-```
+1. Claude Code runs `hooks/scripts/hook.sh` with the event on standard input. The script starts `observe_cli.mjs` in the background and returns, so the agent never waits.
+2. `observe_cli.mjs` passes the event to `lib/agents/<class>.mjs`, which wraps it in an envelope: whose session, which project, and flags such as `stopsSession`. It sends that to `POST /api/events` with an ingest token.
+3. `platform/gate.ts` checks the host name, the credential, the permission and the limits, and opens the tenant's store.
+4. `routes/events.ts` hashes the event for duplicates, applies the tenant's content mode, stores it, applies the flags and sends it to open dashboards of that tenant.
+5. The dashboard derives everything else, such as an agent's status or which rows belong together, from the stream. The server does not know what a tool call means.
 
-- **Hooks** (`hooks/scripts/hook.sh`) read raw JSON from stdin and forward to `observe_cli.mjs`
-- **CLI** (`hooks/scripts/observe_cli.mjs`) POSTs events to the server API. Also handles `hook-sync`, `hook-autostart`, `health`, `start`, `stop`, `restart`, `logs`, `db-reset`.
-- **MCP** (`hooks/scripts/mcp_server.mjs`) starts the Docker container and maintains a heartbeat. Claude spawns this when loading the plugin.
-- **Server** (`app/server/`) Hono + SQLite + WebSocket
-- **Client** (`app/client/`) React 19 + shadcn dashboard
+When the server lacks something that only the client machine has, such as a session's readable name, its answer asks for it. `lib/callbacks.mjs` fetches it and sends it back, to the same server's callback route and nowhere else.
 
-In dev mode, client and server run as separate processes on separate ports. In production/Docker, the client is bundled and served by the server on port 4990.
+## Layout of the server
 
-## Commands
+| Path | What is there |
+| --- | --- |
+| `platform/platform.ts` | Ties the rest together: first start, sign-in codes, limits |
+| `platform/control-db.ts` | Tenants, tokens, browser sessions, audit log |
+| `platform/tenant-stores.ts` | Opens, leases and closes one database per tenant |
+| `platform/gate.ts`, `permissions.ts`, `origin.ts` | What every request passes through |
+| `platform/redact.ts`, `retention.ts`, `import.ts`, `metrics.ts` | Masking, expiry, import, counters |
+| `storage/` | The SQL, close to upstream's |
+| `routes/`, `websocket.ts` | The API and the live stream |
+| `cli.ts` | The admin command line, which works on the data directory itself |
 
-| Command | Description |
-|---------|-------------|
-| `just install` | Install all dependencies |
-| `just dev` | Start server + client in dev mode (hot reload) |
-| `just start` | Start the server (same path as plugin MCP) |
-| `just stop` | Stop the server |
-| `just restart` | Restart the server |
-| `just build` | Build the Docker image locally |
-| `just test` | Run all tests |
-| `just test-event` | Send a test event |
-| `just health` | Check server health |
-| `just check` | **Run before every commit** — tests + format |
-| `just fmt` | Format all source files |
-| `just db-reset` | Delete the SQLite database (stops/restarts server) |
-| `just logs` | Follow Docker container logs |
-| `just open` | Open dashboard in browser |
-| `just cli <cmd>` | Run CLI directly |
+Tests sit beside the code. `test-context.ts` gives one a real server with tenants and tokens.
 
-## Project Structure
+## Working on more than one branch
 
-```
-app/server/        # Hono server, SQLite, WebSocket
-app/client/        # React 19 + shadcn dashboard
-hooks/scripts/     # Hook script, CLI, MCP server
-  lib/             # Shared libs: config, docker, fs, http, hooks, callbacks, logger
-    agents/        # Agent-class-specific libs (claude-code, codex, unknown)
-hooks/hooks.json   # Plugin hook definitions
-skills/            # /observe skill
-scripts/           # Release and test harness scripts
-test/              # Tests (mirrors hooks/scripts/lib structure)
-docs/              # Plans, specs, and this file
-.claude-plugin/    # Plugin + marketplace manifests
-.mcp.json          # MCP server configuration
-Dockerfile         # Production container image
-docker-compose.yml # Reference compose file (not used by plugin)
-justfile           # Task runner commands
-start.mjs          # Local server entrypoint (non-Docker)
-```
-
-## Environment Variables
-
-All CLI env vars are read in `hooks/scripts/lib/config.mjs`; server env
-vars in `app/server/src/config.ts`. For the authoritative list of every
-env var the project reads, see [`ENVIRONMENT.md`](./ENVIRONMENT.md).
-
-## Worktrees
-
-When using git worktrees for parallel development, each worktree needs its own ports to avoid conflicts.
-
-Create a `.env` in the worktree root:
+Each worktree needs ports and data of its own. Put them in its `.env`, which `just` reads and git ignores:
 
 ```bash
-OBSERVE_AI_SERVER_PORT=4982
+OBSERVE_AI_SERVER_PORT=4971
 OBSERVE_AI_DEV_CLIENT_PORT=5179
+OBSERVE_AI_LOCAL_DATA_ROOT=./data
 ```
 
-Pick any unused ports — don't collide with the main checkout (4990/5174) or other worktrees. The `.env` is gitignored. The justfile loads it automatically.
-
-### Merging worktrees
-
-Always merge main into the worktree first, test there, then merge back:
-
-```bash
-# From the worktree
-git merge main           # bring in latest main changes
-just test                # verify everything works together
-
-# Then merge back
-git checkout main
-git merge --squash <branch>    # default: squash into one commit
-git commit -m "feat: description of the feature"
-```
-
-Main should never be the first place where two branches meet — surface conflicts in the worktree where you can test them.
-
-**Before merging, analyze the branch and recommend squash vs regular merge.** Run `git log --oneline main..<branch>` and assess:
-
-1. **How many commits?** And are they independently meaningful, or development iteration (feat → fix typo → refactor → fix tests)?
-2. **Would anyone ever revert a single commit independently?** If not, they should be squashed together.
-3. **Is there a logical multi-step progression?** (e.g., "add config" → "add CLI" → "add UI" → "add tests" where each is a complete unit)
-4. **How many files changed?** A squash of 5 files is easy to review; a squash of 30 files across unrelated areas might benefit from keeping commits.
-
-Present the analysis with a clear recommendation and let the user decide.
-
-**Default to squash merge.** Most branches are single-purpose feature work where the individual development commits (WIP, fix typo, try again) aren't meaningful history. One clean commit on main is easier to bisect, revert, and read in `git log`.
-
-**Use a regular merge (`git merge <branch>`) when:**
-- The branch has multiple logical steps that are each independently meaningful and potentially revertable
-- The branch is a large refactor touching many files — keeping commits lets reviewers see the progression
-- The branch commits have already been reviewed individually (e.g., PR with per-commit feedback)
-
-## Timeline rendering perf
+## Timeline rendering
 
 The activity timeline (`app/client/src/components/timeline/`) is the most performance-sensitive part of the client. On large sessions (5k+ historical events) it's trivially easy to regress live-mode CPU from ~10% to 100%+ with a small, innocent-looking change. **Profile CPU (DevTools Performance → record ~5s in live mode) on a busy session before committing any change to `activity-timeline.tsx`, `agent-lane.tsx`, `agent-label.tsx`, or anything they import.**
 
@@ -143,50 +70,10 @@ Look at the Performance flame graph:
 - **`setAnchorTime` firing more than once per `rangeMs`** → the animation re-start loop is running too hot.
 - **Live mode CPU similar with and without dots visible** → good sign; the animation alone shouldn't cost much.
 
-## Specs and plans
+## Release
 
-Design docs and implementation plans live under `docs/`:
+1. On a branch, run `scripts/release.sh <version>` after adding the version to `CHANGELOG.md`. It sets the version everywhere, then runs every check, the image build and the smoke test.
+2. Merge the pull request.
+3. Tag the merge commit `v<version>` and push the tag. The release workflow builds the image for amd64 and arm64 and creates the release. A version with a hyphen, such as `1.0.0-alpha.1`, becomes a pre-release and leaves `latest` alone.
 
-| Kind | Location while active | When done |
-|------|-----------------------|-----------|
-| Spec (design doc) | `docs/specs/` | Move to `docs/plans/implemented/` |
-| Plan (step-by-step work) | `docs/plans/` | Move to `docs/plans/implemented/` |
-
-A feature is "done" when its plan is fully implemented and the code has landed on `main`. At that point, move **both** the plan and its related spec into `docs/plans/implemented/` in the same commit so the two stay paired. Use `YYYY-MM-DD-<slug>.md` for the plan and `YYYY-MM-DD-<slug>-design.md` for the spec so they sort together.
-
-Not every feature needs a dedicated plan — small, self-contained changes can ship from a spec alone. In that case still move the spec to `docs/plans/implemented/` once the feature ships.
-
-## Code Style
-
-- TypeScript throughout, avoid `any`
-- Run `just check` before committing (runs all tests + Prettier)
-- Hook scripts are dependency-free (Node.js built-ins only)
-- Use kebab-case for file names
-- Use [Conventional Commits](https://www.conventionalcommits.org/) — see [CLAUDE.md](../CLAUDE.md) for prefixes
-
-## Releasing
-
-```bash
-scripts/release.sh <version>        # full release
-scripts/release.sh --dry-run <version>  # test without committing
-```
-
-The release script generates a CHANGELOG.md entry via Claude, opens it in your editor for review, runs tests, builds the Docker image, runs the fresh install test harness, then commits, tags, and pushes. GitHub Actions builds the multi-arch image and creates the release.
-
-## Testing
-
-**Before committing, always run `just check` from the project root.** This runs all tests and formats code. Do not skip this step or guess at which test commands to run in which directories.
-
-```bash
-just check                          # tests + format — run before every commit
-just test                           # all tests only
-just fmt                            # format only
-```
-
-Fresh install test harness (requires Docker + OAuth token in `.env`):
-
-```bash
-scripts/test-fresh-install.sh
-```
-
-See [test/fresh-install/README.md](../test/fresh-install/README.md) for details.
+`scripts/test-fresh-install.sh` installs the plugin in a clean container with the real Claude Code. It needs an OAuth token: see [its README](../test/fresh-install/README.md).

@@ -27,6 +27,14 @@ default:
 build:
     docker build -t observe-ai:local .
 
+# Prove the whole stack in a throwaway copy (needs the image from `just build`)
+smoke:
+    OBSERVE_AI_IMAGE=observe-ai:local node stack/smoke.mjs
+
+# Run a command of the stack: `just stack up -d`
+stack *args:
+    cd stack && docker compose {{ args }}
+
 # Start server (same path as plugin MCP)
 start:
     node {{ cli_script }} start
@@ -82,15 +90,18 @@ health:
 cli *args:
     node {{ cli_script }} {{ args }}
 
-# Open the dashboard in browser
-open port=port:
-    open http://localhost:{{ port }}
+# Print a sign-in link for the dashboard, and open it where possible
+open:
+    node {{ cli_script }} open
 
-# Run all tests + format (run before every commit)
+# Administration: tenants, tokens, import, backup
+admin *args:
+    node {{ cli_script }} admin {{ args }}
+
+# Formatting, types and every test (run before every commit)
 check:
-    npm test
-    npm run fmt
-    cd app/client && npm install && npm run build
+    npm run check
+    npm --prefix app/client run build
 
 # Show client bundle size visualizer in browser
 bundle-visualizer:
@@ -100,11 +111,12 @@ bundle-visualizer:
 fmt:
     npm run fmt
 
-# Tag and push a release (bumps versions, tests, builds, tags, pushes)
+# Set a version and prove it (docs/DEVELOPMENT.md, Release)
 release version:
     {{ project_root }}/scripts/release.sh {{ version }}
 
 # Install all dependencies
 install:
+    npm install
     cd {{ server }} && npm install
     cd {{ client }} && npm install

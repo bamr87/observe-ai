@@ -1,130 +1,38 @@
 #!/usr/bin/env bash
-# Release script for observe-ai.
-# Bumps version, generates changelog via Claude, opens editor for review,
-# then commits, tags, and pushes.
+# Prepares a release on the current branch: sets the version, then proves it.
+# It does not commit, tag or push. docs/DEVELOPMENT.md has the steps after it.
 #
-# Usage: scripts/release.sh [--dry-run] <version>
-#   e.g.  scripts/release.sh 0.8.0
-#         scripts/release.sh --dry-run 0.8.0
-
+#   scripts/release.sh <version>
 set -euo pipefail
+cd "$(dirname "$0")/.."
 
-cd "$(git rev-parse --show-toplevel)"
+version="${1:-}"
+version="${version#v}"
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+  echo "usage: scripts/release.sh <version>, such as 1.2.0 or 1.2.0-beta.1" >&2
+  exit 2
+fi
+if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+  echo "release: the tag v$version exists already" >&2
+  exit 1
+fi
+if ! grep -qE "^## v${version//./\\.}( |$)" CHANGELOG.md; then
+  echo "release: CHANGELOG.md has no section '## v$version'" >&2
+  exit 1
+fi
 
-DRY_RUN=false
-VERSION=""
-for arg in "$@"; do
-  case "$arg" in
-    --dry-run) DRY_RUN=true ;;
-    *) VERSION="$arg" ;;
-  esac
+echo "$version" >VERSION
+for file in package.json .claude-plugin/plugin.json; do
+  node -e '
+    const fs = require("node:fs")
+    const [file, version] = process.argv.slice(1)
+    const json = { ...JSON.parse(fs.readFileSync(file, "utf8")), version }
+    fs.writeFileSync(file, JSON.stringify(json, null, 2) + "\n")
+  ' "$file" "$version"
 done
 
-if [ -z "$VERSION" ]; then
-  echo "Usage: scripts/release.sh [--dry-run] <version>  (e.g. 0.8.0)"
-  exit 1
-fi
-
-# Normalize: strip leading "v", then build tag
-VERSION="${VERSION#v}"
-TAG="v${VERSION}"
-
-if git rev-parse "$TAG" >/dev/null 2>&1; then
-  echo "Error: tag $TAG already exists"
-  exit 1
-fi
-
-if ! $DRY_RUN && [ -n "$(git status --porcelain)" ]; then
-  echo "Error: working directory is not clean — commit or stash changes first"
-  exit 1
-fi
-
-# Make sure all hooks are properly configured in the hooks files
-echo ""
-if bun run ./scripts/check-hooks.ts; then
-  echo "All hooks properly configured"
-else
-  echo "Fix the hooks before releasing"
-  exit 1
-fi
-
-echo "=== Releasing $TAG ==="
-
-# ── Generate changelog ──────────────────────────────────
-
-scripts/generate-changelog.sh "$VERSION"
-
-# Open in editor for review
-EDITOR="${VISUAL:-${EDITOR:-vi}}"
-echo ""
-echo "Opening CHANGELOG.md in $EDITOR for review..."
-echo "Save and close when done. Ctrl-C to abort the release."
-"$EDITOR" CHANGELOG.md
-
-# Verify the new version appears in CHANGELOG.md
-if ! grep -q "## $TAG" CHANGELOG.md; then
-  echo "Error: CHANGELOG.md does not contain an entry for $TAG"
-  echo "The entry must include a line starting with: ## $TAG"
-  exit 1
-fi
-
-echo "Changelog entry for $TAG confirmed."
-
-# ── Bump versions ────────────────────────────────────────
-
-echo ""
-echo "Bumping version to $VERSION..."
-
-# VERSION file (source of truth for server + CLI)
-echo "$VERSION" > VERSION
-
-# package.json (root)
-sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" package.json
-
-# .claude-plugin/plugin.json (static manifest — can't read files)
-sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" .claude-plugin/plugin.json
-
-# ── Test and build ───────────────────────────────────────
-
-echo ""
-echo "=== Running tests ==="
-npm test
-
-echo ""
-echo "=== Building Docker image ==="
+node scripts/check-hooks.mjs
+npm run check
 docker build -t observe-ai:local .
-
-echo ""
-echo "=== Running fresh install test ==="
-scripts/test-fresh-install.sh --skip-build
-
-if $DRY_RUN; then
-  echo ""
-  echo "=== Dry run complete ==="
-  echo "Changelog, version bumps, tests, and Docker build all passed."
-  echo "Modified files (not committed):"
-  git status --short
-  echo ""
-  echo "To finish the release, revert changes and run without --dry-run:"
-  echo "  git checkout -- VERSION package.json .claude-plugin/plugin.json CHANGELOG.md"
-  echo "  scripts/release.sh $VERSION"
-  exit 0
-fi
-
-# ── Commit, tag, push ────────────────────────────────────
-
-echo ""
-echo "Committing release..."
-git add VERSION package.json .claude-plugin/plugin.json CHANGELOG.md
-git commit -m "release: v${VERSION}"
-
-echo "Tagging $TAG..."
-git tag "$TAG"
-
-echo "Pushing to origin..."
-git push origin main "$TAG"
-
-echo ""
-echo "=== Released $TAG ==="
-echo "GitHub Actions will build the Docker image and create the GitHub release."
-echo "Watch: https://github.com/bash-365/observe-ai/actions"
+OBSERVE_AI_IMAGE=observe-ai:local node stack/smoke.mjs
+echo "release: v$version is ready to commit"

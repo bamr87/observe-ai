@@ -250,7 +250,7 @@ export function getConfig(overrides = {}) {
 }
 
 /**
- * Returns env vars for the server process, matching what docker-compose
+ * Returns env vars for the server process, matching what the image
  * and docker.mjs pass to the container. Use with spawn/exec env overrides.
  */
 export function getServerEnv(config) {
