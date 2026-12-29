@@ -1,5 +1,6 @@
 // What the collectors share. Node built-ins only, like the hooks.
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { challenge, isLocalUrl } from '../hooks/scripts/lib/proof.mjs'
 
 /** A token from NAME, or from the file NAME_FILE points at. */
 export function token(name) {
@@ -11,18 +12,50 @@ export function token(name) {
 }
 
 export function client(base = process.env.OBSERVE_AI_URL || 'http://127.0.0.1:4990') {
-  return async function call(path, { bearer, body, timeout = 10_000 }) {
-    const res = await fetch(new URL(path, base), {
-      method: body ? 'POST' : 'GET',
-      headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
-      body: body && JSON.stringify(body),
-      // A token goes to the server it was given for and nowhere else.
+  // A token goes to the server it was given for and nowhere else.
+  const send = (path, init, timeout) =>
+    fetch(new URL(path, base), {
+      ...init,
       redirect: 'error',
       signal: AbortSignal.timeout(timeout),
     })
+
+  async function request(path, { bearer, body, timeout = 10_000 }) {
+    if (isLocalUrl(base)) {
+      const question = challenge(bearer)
+      const answer = question && (await send(`/api/${question.path}`, {}, timeout))
+      if (!answer?.ok || !question.answeredBy(await answer.json())) {
+        throw new Error(`the program at ${base} does not know this token`)
+      }
+    }
+    const res = await send(
+      path,
+      {
+        method: body ? 'POST' : 'GET',
+        headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+        body: body && JSON.stringify(body),
+      },
+      timeout,
+    )
     if (!res.ok) throw new Error(`${path.split('?')[0]} answered ${res.status}`)
-    return res.json()
+    return res
   }
+
+  async function call(path, options) {
+    return (await request(path, options)).json()
+  }
+
+  /** A list that comes in pages, from first to last. */
+  call.pages = async function* (path, options) {
+    for (let cursor = null; ;) {
+      const query = cursor ? `${path.includes('?') ? '&' : '?'}cursor=${cursor}` : ''
+      const res = await request(path + query, options)
+      yield await res.json()
+      cursor = res.headers.get('x-next-cursor')
+      if (!cursor) return
+    }
+  }
+  return call
 }
 
 export function loadState(path, empty) {

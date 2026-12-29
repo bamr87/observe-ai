@@ -7,7 +7,15 @@
 //   §"Layer 1 Contract — The Envelope"
 //   §"Layer 2 Contract — Server Behavior"
 
-import type { EventEnvelope } from './types'
+import type { EventEnvelope, EventEnvelopeCreationHints } from './types'
+import {
+  isId,
+  MAX_ID_CHARS,
+  MAX_METADATA_CHARS,
+  MAX_NAME_CHARS,
+  MAX_PATH_CHARS,
+  MAX_TEXT_CHARS,
+} from './limits'
 
 export interface ValidatedEnvelope {
   envelope: EventEnvelope
@@ -50,12 +58,71 @@ export function validateEnvelope(raw: unknown): ValidatedEnvelope {
     )
   }
 
+  for (const field of ['agentClass', 'sessionId', 'agentId', 'hookName'] as const) {
+    if (!isId(candidate[field])) {
+      throw new EnvelopeValidationError(
+        `${field} must be one line of text, at most ${MAX_ID_CHARS} characters`,
+        [],
+      )
+    }
+  }
+  const cwd = pathOf(candidate.cwd, 'cwd')
+  const _meta = candidate._meta && tidyHints(candidate._meta)
+
   const timestamp =
     typeof candidate.timestamp === 'number'
-      ? clampTimestamp(normalizeTimestamp(candidate.timestamp))
+      ? Math.round(clampTimestamp(normalizeTimestamp(candidate.timestamp)))
       : Date.now()
 
-  return { envelope: candidate as EventEnvelope, timestamp }
+  return { envelope: { ...(candidate as EventEnvelope), cwd, _meta }, timestamp }
+}
+
+/** Half a path is another path, so a long one is refused and not cut. */
+function pathOf(value: unknown, field: string): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string' || value.length > MAX_PATH_CHARS) {
+    throw new EnvelopeValidationError(
+      `${field} must be text of at most ${MAX_PATH_CHARS} characters`,
+      [],
+    )
+  }
+  return value
+}
+
+const cut = (value: unknown, max: number) =>
+  typeof value === 'string' ? value.slice(0, max) : null
+
+/** The hints are copied into session, project and agent rows, which every list reads. */
+function tidyHints(meta: EventEnvelopeCreationHints): EventEnvelopeCreationHints {
+  const { session, project, agent, ...rest } = meta
+  const out: EventEnvelopeCreationHints = rest
+  if (session) {
+    if (JSON.stringify(session.metadata ?? null).length > MAX_METADATA_CHARS) {
+      throw new EnvelopeValidationError(
+        `_meta.session.metadata must be at most ${MAX_METADATA_CHARS} characters of JSON`,
+        [],
+      )
+    }
+    out.session = {
+      ...session,
+      slug: cut(session.slug, MAX_NAME_CHARS),
+      transcriptPath: pathOf(session.transcriptPath, '_meta.session.transcriptPath'),
+      startCwd: pathOf(session.startCwd, '_meta.session.startCwd'),
+    }
+  }
+  if (project) {
+    out.project = { ...project }
+    if (project.slug) out.project.slug = String(project.slug).slice(0, MAX_NAME_CHARS)
+  }
+  if (agent) {
+    out.agent = {
+      ...agent,
+      name: cut(agent.name, MAX_NAME_CHARS),
+      description: cut(agent.description, MAX_TEXT_CHARS),
+      type: cut(agent.type, MAX_NAME_CHARS),
+    }
+  }
+  return out
 }
 
 // ---------------------------------------------------------------------------

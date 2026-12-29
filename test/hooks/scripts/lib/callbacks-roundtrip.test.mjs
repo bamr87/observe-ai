@@ -71,12 +71,12 @@ describe('callbacks round-trip — server-emitted shape (name + transcriptPath)'
           name: 'getSessionInfo',
           callback: '/api/callbacks/session-info/sess-1',
           args: {
-            transcriptPath, // server uses camelCase
+            transcriptPath: '/etc/passwd', // never used: the hook knows its own
             agentClass: 'claude-code',
           },
         },
       ],
-      { config, log },
+      { config, log, transcriptPath },
     )
 
     expect(received).toHaveLength(1)
@@ -148,10 +148,10 @@ describe('callbacks round-trip — server-emitted shape (name + transcriptPath)'
         {
           cmd: 'getSessionInfo', // legacy field name
           callback: '/api/callbacks/session-info/sess-1',
-          args: { transcript_path: transcriptPath, agentClass: 'claude-code' },
+          args: { agentClass: 'claude-code' },
         },
       ],
-      { config, log },
+      { config, log, transcriptPath },
     )
 
     expect(received).toHaveLength(1)

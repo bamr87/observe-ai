@@ -46,13 +46,15 @@ const callbackHandlers = {
 }
 
 /**
- * Handle callback requests from server
+ * Handle callback requests from server. It may ask for a summary of this
+ * session's transcript; which file that is comes from the hook, never from the
+ * request, or the server could have any file on this machine read.
  *
  * @param {Array} requests
  * @param {Opts} param1
  * @returns
  */
-export async function handleCallbackRequests(requests, { config, log }) {
+export async function handleCallbackRequests(requests, { config, log, transcriptPath }) {
   if (!Array.isArray(requests)) {
     log.warn(`Invalid requests type '${typeof requests}', requests must be an array`)
     return
@@ -82,7 +84,7 @@ export async function handleCallbackRequests(requests, { config, log }) {
       continue
     }
 
-    const result = handler(req.args || {}, { config, log })
+    const result = handler({ ...req.args, transcriptPath }, { config, log })
 
     log.debug(`Callback ${reqName} result: ${JSON.stringify(result)}`)
 

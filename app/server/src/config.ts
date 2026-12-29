@@ -80,6 +80,9 @@ export const config = {
   // Believe X-Forwarded-For and X-Forwarded-Proto. Only behind your own proxy.
   trustProxy: process.env.OBSERVE_AI_TRUST_PROXY === '1',
   maxBodyBytes: parseInt(process.env.OBSERVE_AI_MAX_BODY_BYTES || '10485760', 10),
+  maxConnections: parseInt(process.env.OBSERVE_AI_MAX_CONNECTIONS || '2048', 10),
+  // Open dashboards of one tenant, each of them a live stream.
+  maxStreamsPerTenant: parseInt(process.env.OBSERVE_AI_MAX_STREAMS_PER_TENANT || '200', 10),
   maxOpenStores: parseInt(process.env.OBSERVE_AI_MAX_OPEN_STORES || '64', 10),
   // Never fetch anything from the internet. Costs then use the cached price
   // list, or show as unknown.

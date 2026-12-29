@@ -1,4 +1,6 @@
+import { createHash, createHmac } from 'node:crypto'
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -13,10 +15,13 @@ const write = (id, path) =>
 describe('digest', () => {
   const setup = (events) => {
     const posted = []
-    const call = async (path, { bearer, body }) => {
-      if (!body) return bearer === 'read' ? events : Promise.reject(new Error('wrong token'))
+    const call = async (_path, { bearer, body }) => {
       expect(bearer).toBe('write')
       posted.push(body)
+    }
+    call.pages = async function* (_path, { bearer }) {
+      expect(bearer).toBe('read')
+      for (let i = 0; i < events.length; i += 30) yield events.slice(i, i + 30)
     }
     const batches = []
     const summarize = async (_summary, batch) => {
@@ -141,14 +146,51 @@ describe('grok-bot', () => {
 })
 
 describe('shared', () => {
+  const token = `oai_${'a'.repeat(12)}_${'S'.repeat(43)}`
+  const hash = createHash('sha256').update('S'.repeat(43)).digest('hex')
+  /** A local server that knows the token, unless told otherwise. */
+  async function serve(handler, knows = hash) {
+    const seen = []
+    const server = createServer((req, res) => {
+      const url = new URL(req.url, 'http://x')
+      if (url.pathname === '/api/auth/proof') {
+        const text = `observe-ai proof ${url.searchParams.get('nonce')}`
+        return res.end(
+          JSON.stringify({ proof: createHmac('sha256', knows).update(text).digest('hex') }),
+        )
+      }
+      seen.push(req.url)
+      handler(req, res)
+    })
+    await new Promise((r) => server.listen(0, '127.0.0.1', r))
+    return { seen, server, call: client(`http://127.0.0.1:${server.address().port}`) }
+  }
+
   it('never follows a redirect with a token', async () => {
-    const { createServer } = await import('node:http')
-    const server = createServer((_req, res) =>
+    const { server, seen, call } = await serve((_req, res) =>
       res.writeHead(302, { location: 'http://example.invalid/' }).end(),
     )
-    await new Promise((r) => server.listen(0, '127.0.0.1', r))
-    const call = client(`http://127.0.0.1:${server.address().port}`)
-    await expect(call('/x', { bearer: 't' })).rejects.toThrow()
+    await expect(call('/x', { bearer: token })).rejects.toThrow()
+    expect(seen).toEqual(['/x'])
+    server.close()
+  })
+
+  it('sends nothing to a local program that does not know the token', async () => {
+    const { server, seen, call } = await serve((_req, res) => res.end('{}'), 'another')
+    await expect(call('/x', { bearer: token })).rejects.toThrow('does not know this token')
+    expect(seen).toEqual([])
+    server.close()
+  })
+
+  it('reads a list to its last page', async () => {
+    const { server, seen, call } = await serve((req, res) => {
+      const more = !req.url.includes('cursor=')
+      res.writeHead(200, more ? { 'x-next-cursor': '5_1' } : {}).end(more ? '[1,2]' : '[3]')
+    })
+    const got = []
+    for await (const page of call.pages('/list?since=0', { bearer: token })) got.push(...page)
+    expect(got).toEqual([1, 2, 3])
+    expect(seen).toEqual(['/list?since=0', '/list?since=0&cursor=5_1'])
     server.close()
   })
 

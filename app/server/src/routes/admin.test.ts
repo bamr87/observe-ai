@@ -23,6 +23,7 @@ describe('admin routes — DELETE endpoints return counts', () => {
     clearSessionEvents: vi.fn(),
     deleteProject: vi.fn(),
     clearAllData: vi.fn(),
+    vacuum: vi.fn(),
   }
 
   beforeEach(async () => {
@@ -110,6 +111,7 @@ describe('admin routes — DELETE endpoints return counts', () => {
 describe('admin routes — DELETE /data policy', () => {
   const mockStore = {
     clearAllData: vi.fn(),
+    vacuum: vi.fn(),
   }
 
   async function buildApp(policy: string) {

@@ -6,7 +6,7 @@
 // time. A 256-bit random secret needs no slow hash: there is no dictionary to
 // run against it.
 
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 const TOKEN_RX = /^oai_([a-z0-9]{12})_([A-Za-z0-9_-]{43})$/
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
@@ -40,6 +40,11 @@ export function parseToken(raw: string | null | undefined): TokenParts | null {
 
 export function hashSecret(secret: string): string {
   return createHash('sha256').update(secret).digest('hex')
+}
+
+/** hooks/scripts/lib/proof.mjs works out the same value from the secret. */
+export function proofOf(secretHash: string, nonce: string): string {
+  return createHmac('sha256', secretHash).update(`observe-ai proof ${nonce}`).digest('hex')
 }
 
 export function secretMatches(secret: string, storedHash: string): boolean {

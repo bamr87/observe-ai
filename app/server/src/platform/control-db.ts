@@ -6,7 +6,7 @@
 import Database from 'better-sqlite3'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { generateToken, hashSecret, parseToken, randomId, secretMatches } from './tokens'
+import { generateToken, hashSecret, parseToken, proofOf, randomId, secretMatches } from './tokens'
 import { PLATFORM_ROLES, type Role } from './permissions'
 import { DEFAULT_SETTINGS, type TenantSettings } from './settings'
 
@@ -54,6 +54,9 @@ export class ControlError extends Error {}
 /** Also the tenant's directory name, so nothing here may reach outside it. */
 export const TENANT_ID_RX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 const LAST_USED_EVERY_MS = 60_000
+const AUDIT_MAX_AGE_MS = 400 * 86_400_000
+/** For each tenant. At the most a tenant may write, this is over two days. */
+const AUDIT_MAX_ROWS = 1_000_000
 
 export class ControlDb {
   private db: Database.Database
@@ -129,18 +132,47 @@ export class ControlDb {
     }
   }
 
-  createTenant(input: { id: string; name?: string; settings?: Partial<TenantSettings> }): Tenant {
+  /**
+   * `before` runs when the id is known to be free and nobody else can take it:
+   * the place to move an earlier tenant's files out of the way.
+   */
+  createTenant(
+    input: { id: string; name?: string; settings?: Partial<TenantSettings> },
+    before = () => {},
+  ): Tenant {
     if (!TENANT_ID_RX.test(input.id)) {
       throw new ControlError('a tenant id is 1 to 63 lowercase letters, digits and inner hyphens')
     }
     const name = (input.name ?? input.id).trim().slice(0, 120) || input.id
-    const done = this.db
-      .prepare(
-        'INSERT INTO tenants (id, name, settings, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING',
+    return this.db
+      .transaction(() => {
+        if (this.getTenant(input.id)) throw new ControlError(`tenant ${input.id} already exists`)
+        this.checkTranscripts(input.id, input.settings)
+        before()
+        // Later than anything an earlier tenant with this id did: see listAudit().
+        const { last } = this.db
+          .prepare('SELECT COALESCE(MAX(at), 0) AS last FROM audit_log WHERE tenant_id = ?')
+          .get(input.id) as { last: number }
+        this.db
+          .prepare('INSERT INTO tenants (id, name, settings, created_at) VALUES (?, ?, ?, ?)')
+          .run(input.id, name, JSON.stringify(input.settings ?? {}), Math.max(Date.now(), last + 1))
+        return this.getTenant(input.id)!
+      })
+      .immediate()
+  }
+
+  /**
+   * The server has one set of transcript directories, and a path in an event is
+   * only the sender's word. Two tenants that read them could read each other's.
+   */
+  private checkTranscripts(id: string, settings?: Partial<TenantSettings>): void {
+    if (!settings?.transcripts) return
+    const other = this.listTenants().find((t) => t.id !== id && t.settings.transcripts)
+    if (other) {
+      throw new ControlError(
+        `transcripts is on for tenant ${other.id}, and only one tenant can have it`,
       )
-      .run(input.id, name, JSON.stringify(input.settings ?? {}), Date.now())
-    if (done.changes === 0) throw new ControlError(`tenant ${input.id} already exists`)
-    return this.getTenant(input.id)!
+    }
   }
 
   getTenant(id: string): Tenant | null {
@@ -159,24 +191,36 @@ export class ControlDb {
     id: string,
     patch: { name?: string; status?: Tenant['status']; settings?: Partial<TenantSettings> },
   ): Tenant {
-    return this.db.transaction(() => {
-      const row = this.db.prepare('SELECT * FROM tenants WHERE id = ?').get(id) as any
-      if (!row) throw new ControlError(`no tenant ${id}`)
-      this.db
-        .prepare('UPDATE tenants SET name = ?, status = ?, settings = ? WHERE id = ?')
-        .run(
-          patch.name?.trim().slice(0, 120) || row.name,
-          patch.status ?? row.status,
-          JSON.stringify({ ...JSON.parse(row.settings), ...patch.settings }),
-          id,
-        )
-      return this.getTenant(id)!
-    })()
+    return this.db
+      .transaction(() => {
+        const row = this.db.prepare('SELECT * FROM tenants WHERE id = ?').get(id) as any
+        if (!row) throw new ControlError(`no tenant ${id}`)
+        this.checkTranscripts(id, patch.settings)
+        this.db
+          .prepare('UPDATE tenants SET name = ?, status = ?, settings = ? WHERE id = ?')
+          .run(
+            patch.name?.trim().slice(0, 120) || row.name,
+            patch.status ?? row.status,
+            JSON.stringify({ ...JSON.parse(row.settings), ...patch.settings }),
+            id,
+          )
+        return this.getTenant(id)!
+      })
+      .immediate()
   }
 
-  /** Removes the tenant, its tokens and its browser sessions. Its audit rows stay. */
-  deleteTenant(id: string): boolean {
-    return this.db.prepare('DELETE FROM tenants WHERE id = ?').run(id).changes === 1
+  /**
+   * Removes the tenant, its tokens and its browser sessions. Its audit rows stay.
+   * `moveData` runs in the same step: when it fails, the tenant is still there.
+   */
+  deleteTenant<T>(id: string, moveData: () => T): T {
+    return this.db
+      .transaction(() => {
+        const done = this.db.prepare('DELETE FROM tenants WHERE id = ?').run(id)
+        if (done.changes === 0) throw new ControlError(`no tenant ${id}`)
+        return moveData()
+      })
+      .immediate()
   }
 
   // --- tokens ----------------------------------------------------------------
@@ -303,6 +347,16 @@ export class ControlDb {
     return principal
   }
 
+  /**
+   * Shows that this server knows a token, without saying it: the caller sends the
+   * token's id and a number used once, and can check the answer with the secret.
+   */
+  proveToken(id: string, nonce: string): string | null {
+    const row = this.db.prepare('SELECT secret_hash FROM tokens WHERE id = ?').get(id) as
+      { secret_hash: string } | undefined
+    return row ? proofOf(row.secret_hash, nonce) : null
+  }
+
   createWebSession(tokenId: string, ttlMs: number): string {
     const id = randomId(48)
     const now = Date.now()
@@ -349,13 +403,16 @@ export class ControlDb {
       )
   }
 
-  /** `undefined` reads every tenant's rows; a tenant id reads only its own. */
-  listAudit(tenantId: string | undefined, limit = 100, before?: number): AuditEntry[] {
+  /**
+   * Every tenant's rows, or one tenant's own: those written since it was made.
+   * An earlier tenant with the same id was somebody else.
+   */
+  listAudit(tenant?: Tenant, limit = 100, before?: number): AuditEntry[] {
     const where: string[] = []
     const args: unknown[] = []
-    if (tenantId !== undefined) {
-      where.push('tenant_id = ?')
-      args.push(tenantId)
+    if (tenant) {
+      where.push('tenant_id = ? AND at >= ?')
+      args.push(tenant.id, tenant.createdAt)
     }
     if (before !== undefined) {
       where.push('id < ?')
@@ -367,6 +424,22 @@ export class ControlDb {
          ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`,
       )
       .all(...args, Math.max(1, Math.min(limit, 500))) as AuditEntry[]
+  }
+
+  /** Drop rows past their age, then the oldest of any tenant that has too many. */
+  pruneAudit(maxAgeMs = AUDIT_MAX_AGE_MS, maxRows = AUDIT_MAX_ROWS): number {
+    let dropped = this.db
+      .prepare('DELETE FROM audit_log WHERE at < ?')
+      .run(Date.now() - maxAgeMs).changes
+    const crowded = this.db
+      .prepare('SELECT tenant_id AS id FROM audit_log GROUP BY tenant_id HAVING COUNT(*) > ?')
+      .all(maxRows) as { id: string | null }[]
+    const drop = this.db.prepare(
+      `DELETE FROM audit_log WHERE tenant_id IS @id AND id <= (
+         SELECT id FROM audit_log WHERE tenant_id IS @id ORDER BY id DESC LIMIT 1 OFFSET @maxRows)`,
+    )
+    for (const { id } of crowded) dropped += drop.run({ id, maxRows }).changes
+    return dropped
   }
 
   async backup(to: string): Promise<void> {

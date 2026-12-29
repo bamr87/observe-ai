@@ -74,6 +74,7 @@ export function TenantsTab() {
 function Limits({ tenant, onDone }: { tenant: TenantDetail; onDone: () => void }) {
   const client = useQueryClient()
   const [rate, setRate] = useState(String(tenant.settings.maxEventsPerMinute))
+  const [traffic, setTraffic] = useState(String(Math.round(tenant.settings.maxBytesPerMinute / MB)))
   const [size, setSize] = useState(String(Math.round(tenant.settings.maxDbBytes / MB)))
   const [transcripts, setTranscripts] = useState(tenant.settings.transcripts)
   const save = useMutation({
@@ -81,6 +82,7 @@ function Limits({ tenant, onDone }: { tenant: TenantDetail; onDone: () => void }
       adminApi.updateTenant(tenant.id, {
         settings: {
           maxEventsPerMinute: Number(rate),
+          maxBytesPerMinute: Number(traffic) * MB,
           maxDbBytes: Number(size) * MB,
           transcripts,
         },
@@ -117,6 +119,7 @@ function Limits({ tenant, onDone }: { tenant: TenantDetail; onDone: () => void }
     >
       <div className="flex flex-wrap gap-3">
         {field('rate', 'Events a minute (0: no limit)', rate, setRate)}
+        {field('traffic', 'MB a minute (0: no limit)', traffic, setTraffic)}
         {field('size', 'Storage in MB (0: no limit)', size, setSize)}
       </div>
       <label className="flex max-w-prose cursor-pointer gap-2 text-sm">
@@ -129,11 +132,11 @@ function Limits({ tenant, onDone }: { tenant: TenantDetail; onDone: () => void }
         <span>
           Read transcripts from this server&apos;s disk
           <span className="block text-xs text-muted-foreground">
-            Turn this on only when every transcript directory on the server belongs to this tenant.
+            One tenant can have this, and only if every transcript on the server is its own.
           </span>
         </span>
       </label>
-      <Button type="submit" size="sm" disabled={rate === '' || size === '' || save.isPending}>
+      <Button type="submit" size="sm" disabled={!rate || !traffic || !size || save.isPending}>
         Save limits
       </Button>
     </form>

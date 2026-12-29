@@ -47,7 +47,8 @@ async function parseErrorBody(res: Response): Promise<string | undefined> {
   return undefined
 }
 
-export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+/** Send a request and throw ApiError unless it succeeds. */
+async function send(path: string, init?: RequestInit): Promise<Response> {
   let res: Response
   try {
     res = await apiFetch(path, init)
@@ -63,27 +64,27 @@ export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T>
       : `${res.status} ${res.statusText}`
     throw new ApiError(res.status, path, message, serverMessage)
   }
-  return res.json()
+  return res
 }
 
-/**
- * Like fetchJson but for endpoints that return no body (DELETE, etc.).
- * Still validates the response status and throws ApiError on failure.
- */
+export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await send(path, init)).json()
+}
+
+/** Like fetchJson but for endpoints that return no body (DELETE, etc.). */
 async function fetchVoid(path: string, init?: RequestInit): Promise<void> {
-  let res: Response
-  try {
-    res = await apiFetch(path, init)
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Network error'
-    throw new ApiError(0, path, `Network error: ${message}`)
-  }
-  if (!res.ok) {
-    const serverMessage = await parseErrorBody(res)
-    const message = serverMessage
-      ? `${res.status} ${res.statusText}: ${serverMessage}`
-      : `${res.status} ${res.statusText}`
-    throw new ApiError(res.status, path, message, serverMessage)
+  await send(path, init)
+}
+
+/** A list the server gives in pages, from first to last. */
+async function fetchPages<T>(path: string, params: URLSearchParams): Promise<T[]> {
+  const all: T[] = []
+  for (;;) {
+    const res = await send(`${path}${params.size ? `?${params}` : ''}`)
+    for (const item of (await res.json()) as T[]) all.push(item)
+    const cursor = res.headers.get('X-Next-Cursor')
+    if (!cursor) return all
+    params.set('cursor', cursor)
   }
 }
 
@@ -106,30 +107,12 @@ export const api = {
   getAgent: (agentId: string) => fetchJson<ServerAgent>(`/agents/${encodeURIComponent(agentId)}`),
   getAgents: (sessionId: string) =>
     fetchJson<ServerAgent[]>(`/sessions/${encodeURIComponent(sessionId)}/agents`),
-  getEvents: (
-    sessionId: string,
-    filters?: {
-      agentIds?: string[]
-      /** Optional server-side hookName filter — the server only knows
-       *  about `hook_name`. Per-class subtype/toolName filtering happens
-       *  client-side via deriver hooks after fetch. */
-      hookName?: string
-      search?: string
-      limit?: number
-      offset?: number
-    },
-  ) => {
-    const params = new URLSearchParams()
-    if (filters?.agentIds?.length) params.set('agentId', filters.agentIds.join(','))
-    if (filters?.hookName) params.set('hookName', filters.hookName)
-    if (filters?.search) params.set('search', filters.search)
-    if (filters?.limit) params.set('limit', String(filters.limit))
-    if (filters?.offset) params.set('offset', String(filters.offset))
-    const qs = params.toString()
-    return fetchJson<ParsedEvent[]>(
-      `/sessions/${encodeURIComponent(sessionId)}/events${qs ? `?${qs}` : ''}`,
-    )
-  },
+  /** All of a session's events, however many pages that takes. */
+  getEvents: (sessionId: string) =>
+    fetchPages<ParsedEvent>(
+      `/sessions/${encodeURIComponent(sessionId)}/events`,
+      new URLSearchParams(),
+    ),
   deleteSession: (sessionId: string) =>
     fetchVoid(`/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' }),
   clearSessionEvents: (sessionId: string) =>

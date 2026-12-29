@@ -13,7 +13,9 @@ import type {
   EventStore,
   InsertEventParams,
   InsertEventResult,
-  EventFilters,
+  EventCursor,
+  EventPage,
+  EventQuery,
   StoredEvent,
   OrphanRepairResult,
 } from './types'
@@ -21,6 +23,22 @@ import { DuplicateEventSignatureError } from './types'
 import type { Filter, FilterRow, FilterPattern } from '../types'
 import { randomUUID } from 'node:crypto'
 import { SEED_FILTERS } from './seed-filters'
+import { MAX_METADATA_CHARS } from '../limits'
+
+/** What one page of events may hold, and what one call may look through to fill it. */
+export const PAGE_ROWS = 2000
+const PAGE_BYTES = 4 * 1024 * 1024
+const SCAN_ROWS = 5000
+const SEARCH_BYTES = 32 * 1024 * 1024
+
+/** SQLite blocks the process. Long work is cut into slices of about this length. */
+const SLICE_MS = 25
+const pause = () => new Promise<void>((done) => setImmediate(done))
+
+interface Removed {
+  events: number
+  agents: number
+}
 
 export class SqliteAdapter implements EventStore {
   private db: Database.Database
@@ -447,6 +465,10 @@ export class SqliteAdapter implements EventStore {
     this.db.exec(
       'CREATE INDEX IF NOT EXISTS idx_events_session_hook ON events(session_id, hook_name)',
     )
+    // Every list of sessions counts events and agents; this answers without the rows.
+    this.db.exec(
+      'CREATE INDEX IF NOT EXISTS idx_events_session_agent ON events(session_id, agent_id)',
+    )
     this.db.exec(
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_events_signature_hash ON events(signature_hash)',
     )
@@ -456,7 +478,11 @@ export class SqliteAdapter implements EventStore {
       'CREATE INDEX IF NOT EXISTS idx_sessions_transcript_path ON sessions(transcript_path)',
     )
 
-    this.migrateBackgroundTicks()
+    // Looks at every event, so once for each file. New ticks are sorted on arrival.
+    if ((this.db.pragma('user_version', { simple: true }) as number) < 1) {
+      this.migrateBackgroundTicks()
+      this.db.pragma('user_version = 1')
+    }
   }
 
   /**
@@ -815,12 +841,21 @@ export class SqliteAdapter implements EventStore {
       .run(projectId, Date.now(), sessionId)
   }
 
-  async patchSessionMetadata(sessionId: string, patch: Record<string, unknown>): Promise<void> {
+  /** False when the result would be too large to carry in every list of sessions. */
+  async patchSessionMetadata(sessionId: string, patch: Record<string, unknown>): Promise<boolean> {
+    const json = JSON.stringify(patch)
+    const { size } = this.db
+      .prepare(
+        `SELECT length(json_patch(COALESCE((SELECT metadata FROM sessions WHERE id = ?), '{}'), ?)) AS size`,
+      )
+      .get(sessionId, json) as { size: number }
+    if (size > MAX_METADATA_CHARS) return false
     this.db
       .prepare(
         `UPDATE sessions SET metadata = json_patch(COALESCE(metadata, '{}'), ?), updated_at = ? WHERE id = ?`,
       )
-      .run(JSON.stringify(patch), Date.now(), sessionId)
+      .run(json, Date.now(), sessionId)
+    return true
   }
 
   async updateSessionSlug(sessionId: string, slug: string): Promise<void> {
@@ -979,6 +1014,10 @@ export class SqliteAdapter implements EventStore {
     )
   }
 
+  async getSessionRow(sessionId: string): Promise<any | null> {
+    return this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) ?? null
+  }
+
   async getSessionTranscriptPath(sessionId: string): Promise<string | null> {
     const row = this.db
       .prepare(`SELECT transcript_path FROM sessions WHERE id = ?`)
@@ -1081,7 +1120,7 @@ export class SqliteAdapter implements EventStore {
     const orig = await this.getFilterById(id)
     if (!orig) throw new Error(`filter ${id} not found`)
     return await this.createFilter({
-      name: `${orig.name} (copy)`,
+      name: `${orig.name.slice(0, 90)} (copy)`,
       pillName: orig.pillName,
       display: orig.display,
       combinator: orig.combinator,
@@ -1184,59 +1223,61 @@ export class SqliteAdapter implements EventStore {
       .all(sessionId)
   }
 
-  async getEventsForSession(sessionId: string, filters?: EventFilters): Promise<StoredEvent[]> {
-    let sql = 'SELECT * FROM events WHERE session_id = ?'
-    const params: any[] = [sessionId]
+  /**
+   * One page of a session's events in time order. How much one call reads is
+   * bounded by rows and by bytes, matched or not: SQLite blocks the process, and
+   * other tenants' requests are waiting.
+   */
+  async getEventsForSession(sessionId: string, query: EventQuery = {}): Promise<EventPage> {
+    const { hookName, search, after } = query
+    const limit = Math.min(Math.max(1, query.limit ?? PAGE_ROWS), PAGE_ROWS)
+    const agents = query.agentIds?.length ? new Set(query.agentIds) : null
 
-    if (filters?.agentIds && filters.agentIds.length > 0) {
-      const placeholders = filters.agentIds.map(() => '?').join(',')
-      sql += ` AND agent_id IN (${placeholders})`
-      params.push(...filters.agentIds)
-    }
+    const where = ['session_id = @sessionId']
+    if (query.since !== undefined) where.push('timestamp > @since')
+    if (after) where.push('(timestamp, id) > (@timestamp, @id)')
+    // octet_length() reads the row's header and not the text behind it.
+    const heads = this.db
+      .prepare(
+        `SELECT id, timestamp, agent_id, hook_name,
+           octet_length(payload) + COALESCE(octet_length(_meta), 0) AS bytes
+         FROM events INDEXED BY idx_events_session_ts
+         WHERE ${where.join(' AND ')} ORDER BY timestamp, id LIMIT ${SCAN_ROWS}`,
+      )
+      .all({ sessionId, since: query.since, ...after }) as {
+      id: number
+      timestamp: number
+      agent_id: string
+      hook_name: string
+      bytes: number
+    }[]
 
-    if (filters?.hookName) {
-      sql += ' AND hook_name = ?'
-      params.push(filters.hookName)
-    }
-
-    if (filters?.search) {
-      sql += ' AND payload LIKE ?'
-      const term = `%${filters.search}%`
-      params.push(term)
-    }
-
-    sql += ' ORDER BY timestamp ASC'
-
-    if (filters?.limit) {
-      sql += ' LIMIT ?'
-      params.push(filters.limit)
-      if (filters?.offset) {
-        sql += ' OFFSET ?'
-        params.push(filters.offset)
+    const read = this.db.prepare('SELECT * FROM events WHERE id = ?')
+    // Not LIKE: with `%` in the term, or a long run of one letter in the text, a
+    // single row can take it many seconds.
+    const has = this.db
+      .prepare('SELECT instr(lower(payload), lower(?)) > 0 FROM events WHERE id = ?')
+      .pluck()
+    const rows: StoredEvent[] = []
+    let sent = 0
+    let searched = 0
+    let last: EventCursor | null = null
+    for (const head of heads) {
+      if ((!agents || agents.has(head.agent_id)) && (!hookName || head.hook_name === hookName)) {
+        const full =
+          rows.length === limit ||
+          (rows.length > 0 && sent + head.bytes > PAGE_BYTES) ||
+          (searched > 0 && searched + head.bytes > SEARCH_BYTES)
+        if (full) return { rows, next: last }
+        if (search) searched += head.bytes
+        if (!search || has.get(search, head.id)) {
+          rows.push(read.get(head.id) as StoredEvent)
+          sent += head.bytes
+        }
       }
+      last = { timestamp: head.timestamp, id: head.id }
     }
-
-    return this.db.prepare(sql).all(...params) as StoredEvent[]
-  }
-
-  async getEventsForAgent(agentId: string): Promise<StoredEvent[]> {
-    return this.db
-      .prepare(
-        `
-      SELECT * FROM events WHERE agent_id = ? ORDER BY timestamp ASC
-    `,
-      )
-      .all(agentId) as StoredEvent[]
-  }
-
-  async getEventsSince(sessionId: string, sinceTimestamp: number): Promise<StoredEvent[]> {
-    return this.db
-      .prepare(
-        `
-      SELECT * FROM events WHERE session_id = ? AND timestamp > ? ORDER BY timestamp ASC
-    `,
-      )
-      .all(sessionId, sinceTimestamp) as StoredEvent[]
+    return { rows, next: heads.length === SCAN_ROWS ? last : null }
   }
 
   /**
@@ -1257,41 +1298,61 @@ export class SqliteAdapter implements EventStore {
     return removed
   }
 
-  async deleteSession(sessionId: string): Promise<{ events: number; agents: number }> {
-    const agentIds = (
-      this.db
-        .prepare('SELECT DISTINCT agent_id FROM events WHERE session_id = ?')
-        .all(sessionId) as { agent_id: string }[]
-    ).map((r) => r.agent_id)
-    const events = this.db.prepare('DELETE FROM events WHERE session_id = ?').run(sessionId).changes
-    const agents = this.deleteAgentsForRemovedEvents(agentIds)
-    this.db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId)
+  /**
+   * Delete these events, and the agents that have none left, until this slice of
+   * time is used up. The caller pauses between slices.
+   */
+  private deleteSlice(rows: { id: number; agent_id: string }[]): Removed {
+    const until = performance.now() + SLICE_MS
+    return this.db.transaction(() => {
+      const del = this.db.prepare('DELETE FROM events WHERE id = ?')
+      const seen = new Set<string>()
+      let events = 0
+      for (const row of rows) {
+        del.run(row.id)
+        seen.add(row.agent_id)
+        events++
+        if (performance.now() > until) break
+      }
+      return { events, agents: this.deleteAgentsForRemovedEvents([...seen]) }
+    })()
+  }
+
+  /**
+   * Delete a session's events, or everyone's, a slice at a time. Stopped halfway
+   * it leaves a session with fewer events, which can be deleted again.
+   */
+  private async deleteEvents(sessionId?: string): Promise<Removed> {
+    const some = this.db.prepare(
+      `SELECT id, agent_id FROM events ${sessionId === undefined ? '' : 'WHERE session_id = ?'} LIMIT 1000`,
+    )
+    const args = sessionId === undefined ? [] : [sessionId]
+    const gone: Removed = { events: 0, agents: 0 }
+    for (;;) {
+      const rows = some.all(...args) as { id: number; agent_id: string }[]
+      if (rows.length === 0) return gone
+      const { events, agents } = this.deleteSlice(rows)
+      gone.events += events
+      gone.agents += agents
+      await pause()
+    }
+  }
+
+  async deleteSession(sessionId: string): Promise<Removed> {
+    const { events, agents } = await this.deleteSessions([sessionId])
     return { events, agents }
   }
 
   async deleteProject(
     projectId: number,
   ): Promise<{ sessionIds: string[]; sessions: number; agents: number; events: number }> {
-    const rows = this.db.prepare('SELECT id FROM sessions WHERE project_id = ?').all(projectId) as {
-      id: string
-    }[]
-    const sessionIds = rows.map((s) => s.id)
-    let events = 0
-    let agents = 0
-    for (const sessionId of sessionIds) {
-      const agentIds = (
-        this.db
-          .prepare('SELECT DISTINCT agent_id FROM events WHERE session_id = ?')
-          .all(sessionId) as { agent_id: string }[]
-      ).map((r) => r.agent_id)
-      events += this.db.prepare('DELETE FROM events WHERE session_id = ?').run(sessionId).changes
-      agents += this.deleteAgentsForRemovedEvents(agentIds)
-    }
-    const sessions = this.db
-      .prepare('DELETE FROM sessions WHERE project_id = ?')
-      .run(projectId).changes
+    const sessionIds = this.db
+      .prepare('SELECT id FROM sessions WHERE project_id = ?')
+      .pluck()
+      .all(projectId) as string[]
+    const gone = await this.deleteSessions(sessionIds)
     this.db.prepare('DELETE FROM projects WHERE id = ?').run(projectId)
-    return { sessionIds, sessions, agents, events }
+    return { sessionIds, ...gone }
   }
 
   async clearAllData(): Promise<{
@@ -1300,37 +1361,23 @@ export class SqliteAdapter implements EventStore {
     agents: number
     events: number
   }> {
-    const events = this.db.prepare('DELETE FROM events WHERE 1=1').run().changes
-    const agents = this.db.prepare('DELETE FROM agents WHERE 1=1').run().changes
+    const { events, agents } = await this.deleteEvents()
+    const idle = this.db.prepare('DELETE FROM agents WHERE 1=1').run().changes
     const sessions = this.db.prepare('DELETE FROM sessions WHERE 1=1').run().changes
     const projects = this.db.prepare('DELETE FROM projects WHERE 1=1').run().changes
-    return { projects, sessions, agents, events }
+    return { projects, sessions, agents: agents + idle, events }
   }
 
-  async deleteSessions(
-    sessionIds: string[],
-  ): Promise<{ events: number; agents: number; sessions: number }> {
-    if (sessionIds.length === 0) return { events: 0, agents: 0, sessions: 0 }
-    // Wrap in a transaction so a mid-loop failure doesn't leave orphaned
-    // events/agents pointing at a deleted session row.
-    const tx = this.db.transaction((ids: string[]) => {
-      let events = 0
-      let agents = 0
-      let sessions = 0
-      const selectAgents = this.db.prepare(
-        'SELECT DISTINCT agent_id FROM events WHERE session_id = ?',
-      )
-      const delEvents = this.db.prepare('DELETE FROM events WHERE session_id = ?')
-      const delSession = this.db.prepare('DELETE FROM sessions WHERE id = ?')
-      for (const id of ids) {
-        const agentIds = (selectAgents.all(id) as { agent_id: string }[]).map((r) => r.agent_id)
-        events += delEvents.run(id).changes
-        agents += this.deleteAgentsForRemovedEvents(agentIds)
-        sessions += delSession.run(id).changes
-      }
-      return { events, agents, sessions }
-    })
-    return tx(sessionIds)
+  async deleteSessions(sessionIds: string[]): Promise<Removed & { sessions: number }> {
+    const delSession = this.db.prepare('DELETE FROM sessions WHERE id = ?')
+    const gone = { events: 0, agents: 0, sessions: 0 }
+    for (const id of sessionIds) {
+      const { events, agents } = await this.deleteEvents(id)
+      gone.events += events
+      gone.agents += agents
+      gone.sessions += delSession.run(id).changes
+    }
+    return gone
   }
 
   async getDbStats(): Promise<{ sessionCount: number; eventCount: number }> {
@@ -1348,13 +1395,7 @@ export class SqliteAdapter implements EventStore {
         .prepare('SELECT id, agent_id, created_at FROM events ORDER BY id LIMIT ?')
         .all(limit) as { id: number; agent_id: string; created_at: number }[]
     ).filter((r) => r.created_at < cutoff)
-    if (rows.length === 0) return 0
-    this.db.transaction(() => {
-      const del = this.db.prepare('DELETE FROM events WHERE id = ?')
-      for (const r of rows) del.run(r.id)
-      this.deleteAgentsForRemovedEvents([...new Set(rows.map((r) => r.agent_id))])
-    })()
-    return rows.length
+    return rows.length === 0 ? 0 : this.deleteSlice(rows).events
   }
 
   /** Delete sessions that have no events left and were last active before `cutoff`. */
@@ -1392,31 +1433,14 @@ export class SqliteAdapter implements EventStore {
       this.db.exec('VACUUM')
       return
     }
-    while (this.releasePages(2000)) await new Promise<void>((done) => setImmediate(done))
+    while (this.releasePages(2000)) await pause()
     this.db.pragma('wal_checkpoint(TRUNCATE)')
   }
 
-  async clearSessionEvents(sessionId: string): Promise<{ events: number; agents: number }> {
-    // Delete events for this session and any agents that have no remaining
-    // events. Agents are no longer linked to sessions directly (Phase 2),
-    // so we identify them via the events join.
-    const agentIdsRows = this.db
-      .prepare('SELECT DISTINCT agent_id FROM events WHERE session_id = ?')
-      .all(sessionId) as { agent_id: string }[]
-    const events = this.db.prepare('DELETE FROM events WHERE session_id = ?').run(sessionId).changes
-    let agents = 0
-    if (agentIdsRows.length > 0) {
-      const checkOther = this.db.prepare('SELECT 1 FROM events WHERE agent_id = ? LIMIT 1')
-      const deleteAgent = this.db.prepare('DELETE FROM agents WHERE id = ?')
-      for (const row of agentIdsRows) {
-        const stillUsed = checkOther.get(row.agent_id)
-        if (!stillUsed) {
-          agents += deleteAgent.run(row.agent_id).changes
-        }
-      }
-    }
+  async clearSessionEvents(sessionId: string): Promise<Removed> {
+    const gone = await this.deleteEvents(sessionId)
     this.db.prepare('UPDATE sessions SET last_activity = NULL WHERE id = ?').run(sessionId)
-    return { events, agents }
+    return gone
   }
 
   async getRecentSessions(limit: number = 20, since?: number): Promise<any[]> {

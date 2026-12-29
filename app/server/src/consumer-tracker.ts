@@ -6,6 +6,8 @@ import { getClientCount } from './websocket'
 import { config } from './config'
 
 const consumers = new Map<string, number>() // id → last heartbeat timestamp
+/** Far more than one machine runs. Past it the one silent for longest makes room. */
+const MAX_CONSUMERS = 1000
 const startedAt = Date.now()
 const autoShutdownEnabled = config.shutdownDelayMs > 0
 
@@ -37,7 +39,9 @@ export function startConsumerSweep() {
 
 /** Register or refresh a consumer heartbeat. Returns current consumer count. */
 export function heartbeat(id: string): number {
+  consumers.delete(id) // so that the map stays in order of last heartbeat
   consumers.set(id, Date.now())
+  if (consumers.size > MAX_CONSUMERS) consumers.delete(consumers.keys().next().value!)
   cancelPendingShutdown()
   return consumers.size
 }

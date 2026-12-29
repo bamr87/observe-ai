@@ -23,6 +23,5 @@ export const testTenant: Tenant = {
 export const testPlatform = () =>
   ({
     metrics: createMetrics(),
-    ingestRefusal: () => null,
     ready: () => true,
   }) as unknown as Platform

@@ -23,6 +23,12 @@ function start(retries = 3) {
     console.log(`Observe AI ${config.version} on http://${config.bindHost}:${config.port}`)
   }) as unknown as Server
 
+  // Someone who sends slowly, or never reads the answer, holds memory and a place.
+  server.headersTimeout = 20_000
+  server.requestTimeout = 60_000
+  server.timeout = 300_000
+  server.maxConnections = config.maxConnections
+
   server.on('error', (err: NodeJS.ErrnoException) => {
     if (err.code === 'EADDRINUSE' && retries > 0) {
       console.log(`Port ${config.port} in use, retrying in 1s... (${retries} left)`)

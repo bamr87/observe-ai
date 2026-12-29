@@ -80,16 +80,13 @@ export class TenantStores {
     // deleted there, this handle still reads the old file, and a new tenant with
     // the same id would be shown the old one's data.
     if (entry && entry.inode !== inodeOf(path)) {
-      if (entry.users === 0) entry.store.close()
-      else entry.stale = true
-      this.open.delete(tenantId)
+      this.letGo(tenantId)
       entry = undefined
     }
     if (!entry) {
       mkdirSync(this.dir(tenantId), { recursive: true, mode: 0o700 })
       const store = new SqliteAdapter(path)
       chmodSync(path, 0o600)
-      store.repairOrphans().catch((err) => console.error(`[stores] ${tenantId}:`, err))
       entry = { store, inode: inodeOf(path), users: 0, lastUsed: 0 }
       this.open.set(tenantId, entry)
     }
@@ -110,6 +107,15 @@ export class TenantStores {
     }
   }
 
+  /** Forget a store. One in use is closed by the last request that holds it. */
+  private letGo(tenantId: string): void {
+    const entry = this.open.get(tenantId)
+    if (!entry) return
+    this.open.delete(tenantId)
+    if (entry.users === 0) entry.store.close()
+    else entry.stale = true
+  }
+
   /** Close the longest-idle stores over the limit. One in use is never closed. */
   private closeIdle(): void {
     if (this.open.size <= this.maxOpen) return
@@ -127,13 +133,12 @@ export class TenantStores {
 
   /**
    * Move a deleted tenant's directory aside. The files are kept, under
-   * <data>/deleted/, until an operator removes them.
+   * <data>/deleted/, until an operator removes them. A request that is still
+   * running keeps its open file and finishes there: the move does not wait for
+   * it, because a slow client could otherwise keep a tenant from being deleted.
    */
   retire(tenantId: string): string | null {
-    const entry = this.open.get(tenantId)
-    if (entry?.users) throw new Error(`tenant ${tenantId} is in use`)
-    entry?.store.close()
-    this.open.delete(tenantId)
+    this.letGo(tenantId)
     if (!existsSync(this.dir(tenantId))) return null
     const parent = resolve(this.root, '..', 'deleted')
     mkdirSync(parent, { recursive: true, mode: 0o700 })

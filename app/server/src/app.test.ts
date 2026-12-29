@@ -85,11 +85,11 @@ describe('perimeter', () => {
 
   test('refuses a body over the limit before anyone parses it', async () => {
     const res = await (
-      await app({ maxBodyBytes: 100 })
+      await app()
     ).request('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: 'x'.repeat(200) }),
+      body: JSON.stringify({ token: 'x'.repeat(5000) }),
     })
     expect(res.status).toBe(413)
   })

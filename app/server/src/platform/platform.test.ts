@@ -79,7 +79,13 @@ async function seedBoth() {
 }
 
 describe('no route is open by accident', () => {
-  const PUBLIC = new Set(['/healthz', '/readyz', '/api/health', '/api/auth/login'])
+  const PUBLIC = new Set([
+    '/healthz',
+    '/readyz',
+    '/api/health',
+    '/api/auth/login',
+    '/api/auth/proof',
+  ])
   const routes = () =>
     app.routes
       .filter((r) => r.method !== 'ALL')
@@ -191,9 +197,8 @@ describe('tenant isolation', () => {
 test('a tenant deleted and made again by another process starts empty', async () => {
   await seedBoth()
   const cli = new Platform({ dataDir: dir })
-  cli.control.deleteTenant('acme')
-  cli.stores.retire('acme')
-  cli.control.createTenant({ id: 'acme' })
+  cli.deleteTenant('acme')
+  cli.createTenant({ id: 'acme' })
   cli.close()
   const admin = token('acme', 'admin')
   expect(await json(call(admin, '/api/projects'))).toEqual([])

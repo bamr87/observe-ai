@@ -5,9 +5,11 @@ import { basename, dirname, join } from 'path'
 import type { SqliteAdapter } from '../storage/sqlite-adapter'
 import { apiError } from '../errors'
 import { config, hostPathOf } from '../config'
-import type { Principal } from '../platform/control-db'
+import type { Principal, Tenant } from '../platform/control-db'
 
-type Env = { Variables: { store: SqliteAdapter; dbPath: string; principal: Principal } }
+type Env = {
+  Variables: { store: SqliteAdapter; dbPath: string; principal: Principal; tenant: Tenant }
+}
 
 const KEEP_BACKUPS = 3
 
@@ -68,6 +70,7 @@ router.delete('/sessions/:id', async (c) => {
   const store = c.get('store')
   const sessionId = c.req.param('id')
   const deleted = await store.deleteSession(sessionId)
+  await store.vacuum()
   return c.json({ ok: true, deleted })
 })
 
@@ -76,6 +79,7 @@ router.delete('/sessions/:id/events', async (c) => {
   const store = c.get('store')
   const sessionId = c.req.param('id')
   const deleted = await store.clearSessionEvents(sessionId)
+  await store.vacuum()
   return c.json({ ok: true, deleted })
 })
 
@@ -85,6 +89,7 @@ router.delete('/projects/:id', async (c) => {
   const projectId = Number(c.req.param('id'))
   if (isNaN(projectId)) return apiError(c, 400, 'Invalid project ID')
   const { sessionIds: _sessionIds, ...deleted } = await store.deleteProject(projectId)
+  await store.vacuum()
   return c.json({ ok: true, deleted })
 })
 
@@ -109,10 +114,13 @@ router.delete('/data', async (c) => {
       // SQLite's own backup: copying the file alone leaves out the newest
       // writes, which are still in the write-ahead log.
       await store.backup(backupPath)
+      // Backups do not count towards a tenant's storage, or a reset would free
+      // nothing. A tenant with a limit keeps one, so it uses twice the limit at most.
+      const keep = c.get('tenant').settings.maxDbBytes > 0 ? 1 : KEEP_BACKUPS
       const older = readdirSync(dirname(dbPath))
         .filter((f) => f.endsWith('.bak.db') && f !== basename(backupPath))
         .sort()
-      for (const f of older.slice(0, Math.max(0, older.length - KEEP_BACKUPS + 1))) {
+      for (const f of older.slice(0, Math.max(0, older.length - keep + 1))) {
         unlinkSync(join(dirname(dbPath), f))
       }
       console.log(`[admin] Database backed up to ${backupPath}`)
@@ -125,6 +133,7 @@ router.delete('/data', async (c) => {
   }
 
   const deleted = await store.clearAllData()
+  await store.vacuum()
   return c.json({ ok: true, deleted })
 })
 

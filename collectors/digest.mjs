@@ -96,10 +96,13 @@ ${events.map(describe).join('\n')}`
 export async function digestSession({ session, seen, call, tokens, summarize, model }) {
   const id = encodeURIComponent(session.id)
   const since = Math.max(0, (seen.at ?? 0) - OVERLAP_MS)
-  const events = await call(`/api/sessions/${id}/events?since=${since}`, { bearer: tokens.read })
-  const fresh = events
-    .filter((e) => e.id > (seen.id ?? 0) && WORK.has(e.hookName))
-    .sort((a, b) => a.id - b.id)
+  const fresh = []
+  for await (const page of call.pages(`/api/sessions/${id}/events?since=${since}`, {
+    bearer: tokens.read,
+  })) {
+    fresh.push(...page.filter((e) => e.id > (seen.id ?? 0) && WORK.has(e.hookName)))
+  }
+  fresh.sort((a, b) => a.id - b.id)
   if (!fresh.length || (fresh.length < MIN_NEW && !session.stoppedAt)) return false
 
   for (let i = 0; i < fresh.length; i += BATCH) {

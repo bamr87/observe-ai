@@ -1,6 +1,5 @@
 // app/server/src/app.ts
 import { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
 import { serveStatic } from '@hono/node-server/serve-static'
 import path from 'path'
@@ -15,7 +14,7 @@ import type { Platform } from './platform/platform'
 import eventsRouter from './routes/events'
 import filtersRouter from './routes/filters'
 import projectsRouter from './routes/projects'
-import sessionsRouter from './routes/sessions'
+import sessionsRouter, { NEXT_CURSOR_HEADER } from './routes/sessions'
 import agentsRouter from './routes/agents'
 import adminDataRouter from './routes/admin'
 import healthRouter from './routes/health'
@@ -35,12 +34,11 @@ export function createApp(platform: Platform) {
     done({ method: c.req.method, permission: c.get('permission') ?? 'none', status: c.res.status })
   })
   app.use('*', perimeter())
-  app.use('*', cors({ origin: resolveCorsOrigin(config.corsAllowedOrigins ?? []) }))
   app.use(
     '*',
-    bodyLimit({
-      maxSize: config.maxBodyBytes,
-      onError: (c) => apiError(c, 413, `The body is over ${config.maxBodyBytes} bytes`),
+    cors({
+      origin: resolveCorsOrigin(config.corsAllowedOrigins ?? []),
+      exposeHeaders: [NEXT_CURSOR_HEADER],
     }),
   )
 
@@ -53,7 +51,8 @@ export function createApp(platform: Platform) {
   app.route('/api', healthRouter(platform))
   app.route('/', loginRouter(platform))
 
-  // Everything below needs a credential.
+  // Everything below needs a credential. The gate reads the body, after it has
+  // decided whom to let in.
   app.use('/api/*', gate(platform))
   app.use('/metrics', gate(platform))
 

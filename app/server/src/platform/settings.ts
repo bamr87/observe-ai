@@ -7,8 +7,9 @@ export interface TenantSettings {
   retentionDays: number
   /** redacted: secrets masked. metadata: no prompt, input or output text. full: stored as sent. */
   content: ContentMode
-  /** Ingest rate limit. 0 is no limit. */
+  /** Ingest rate limits. 0 is no limit. */
   maxEventsPerMinute: number
+  maxBytesPerMinute: number
   /** Ingest stops when the tenant's database reaches this size. 0 is no limit. */
   maxDbBytes: number
   /** Read token and cost figures from transcripts on the server's own disk. */
@@ -19,7 +20,8 @@ export const DEFAULT_SETTINGS: TenantSettings = {
   retentionDays: 90,
   content: 'redacted',
   maxEventsPerMinute: 6000,
-  maxDbBytes: 0,
+  maxBytesPerMinute: 256 * 1024 ** 2,
+  maxDbBytes: 10 * 1024 ** 3,
   transcripts: false,
 }
 
@@ -53,8 +55,13 @@ export function parseSettingsPatch(raw: unknown, byOperator: boolean): Partial<T
       case 'maxEventsPerMinute':
         out.maxEventsPerMinute = wholeNumber(key, value, 1_000_000)
         break
+      case 'maxBytesPerMinute':
       case 'maxDbBytes':
-        out.maxDbBytes = wholeNumber(key, value, Number.MAX_SAFE_INTEGER)
+        out[key as 'maxBytesPerMinute' | 'maxDbBytes'] = wholeNumber(
+          key,
+          value,
+          Number.MAX_SAFE_INTEGER,
+        )
         break
       case 'content':
         if (value !== 'redacted' && value !== 'metadata' && value !== 'full') {

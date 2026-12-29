@@ -26,6 +26,7 @@ describe('filter routes', () => {
     vi.resetModules()
     broadcasts.length = 0
     Object.values(mockStore).forEach((fn) => fn.mockReset())
+    mockStore.listFilters.mockResolvedValue([])
 
     vi.doMock('../config', () => ({ config: { logLevel: 'error' } }))
     const { default: filtersRouter } = await import('./filters')
@@ -99,7 +100,17 @@ describe('filter routes', () => {
   test('PATCH /api/filters/:id on default now accepts arbitrary field updates', async () => {
     // Defaults aren't locked anymore — users can rename, recolor, edit
     // patterns, etc. Resetting via /defaults/reset restores seed values.
-    mockStore.getFilterById.mockResolvedValue({ id: 'd1', kind: 'default', enabled: true })
+    mockStore.getFilterById.mockResolvedValue({
+      id: 'd1',
+      kind: 'default',
+      enabled: true,
+      name: 'was',
+      pillName: 'was',
+      display: 'primary',
+      combinator: 'and',
+      patterns: [{ target: 'hook', regex: '.' }],
+      config: {},
+    })
     mockStore.updateFilter.mockResolvedValue({ id: 'd1', name: 'changed', kind: 'default' })
     const res = await app.request('/api/filters/d1', {
       method: 'PATCH',
@@ -107,6 +118,7 @@ describe('filter routes', () => {
       body: JSON.stringify({ name: 'changed' }),
     })
     expect(res.status).toBe(200)
+    expect(mockStore.updateFilter).toHaveBeenCalledWith('d1', { name: 'changed' })
   })
 
   test('PATCH /api/filters/:id on default accepts enabled toggle', async () => {

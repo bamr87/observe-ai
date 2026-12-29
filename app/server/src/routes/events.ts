@@ -57,13 +57,6 @@ router.post('/events', async (c) => {
   const { metrics } = c.get('platform')
   const tenant = c.get('tenant')
 
-  const refusal = c.get('platform').ingestRefusal(tenant)
-  if (refusal) {
-    metrics.rejected.inc({ tenant: tenant.id, reason: refusal.reason })
-    if (refusal.status === 429) c.header('Retry-After', '60')
-    return apiError(c, refusal.status, refusal.message)
-  }
-
   let raw: unknown
   try {
     raw = await c.req.json()
@@ -133,7 +126,7 @@ router.post('/events', async (c) => {
     // ---- Step 2: upsert session ------------------------------------------
     // Read existing row first so we can tell whether this is a fresh
     // session — `requests` and project resolution both depend on that.
-    const sessionBefore = await store.getSessionById(envelope.sessionId)
+    const sessionBefore = await store.getSessionRow(envelope.sessionId)
     const sessionHints = envelope._meta?.session
     await store.upsertSession(
       envelope.sessionId,
@@ -147,7 +140,7 @@ router.post('/events', async (c) => {
 
     // Re-read so we work with the post-upsert canonical row (slug,
     // start_cwd, transcript_path now fully populated).
-    const session = await store.getSessionById(envelope.sessionId)
+    const session = await store.getSessionRow(envelope.sessionId)
 
     // ---- Step 3: project resolution --------------------------------------
     const resolvedProjectId = await resolveProject(store, {
@@ -238,7 +231,7 @@ router.post('/events', async (c) => {
     // created flag. A request fires only when the session lacks a slug
     // AND the envelope provided _meta.session.transcriptPath (the agent
     // class can satisfy `getSessionInfo`).
-    const sessionAfter = await store.getSessionById(envelope.sessionId)
+    const sessionAfter = await store.getSessionRow(envelope.sessionId)
     const requests: Array<{
       name: string
       callback: string

@@ -113,22 +113,25 @@ async function sendHookSync(config, log) {
     log,
     token: ingestToken(config),
   })
-  return { result, envelope }
+  return { result, envelope, transcriptPath: transcriptOf(hookPayload) }
 }
+
+/** The transcript this hook was called with. It came from the agent, not from the server. */
+const transcriptOf = (hookPayload) => hookPayload.transcript_path ?? hookPayload.transcriptPath
 
 /**
  * Handle a successful server response: process callbacks and return systemMessage.
  */
-function handleSuccessResponse(result, config, log) {
+function handleSuccessResponse(result, transcriptPath, config, log) {
   if (result.status === 401 || result.status === 403) {
     log.error(`Event refused: HTTP ${result.status} from ${config.baseOrigin}`)
     outputClaudeSystemMessage(
-      `Observe AI: ${config.baseOrigin} refused this machine's token, so events are not being recorded. Set OBSERVE_AI_TOKEN to an ingest token for that server.`,
+      `Observe AI: ${config.baseOrigin} does not accept this machine's token, so events are not being recorded. Set OBSERVE_AI_TOKEN to an ingest token for that server.`,
     )
     return
   }
   if (result.body?.requests) {
-    handleCallbackRequests(result.body.requests, { config, log })
+    handleCallbackRequests(result.body.requests, { config, log, transcriptPath })
   }
   const serverMessage = result.body?.systemMessage
   if (serverMessage) {
@@ -187,7 +190,11 @@ export function hookCommand(config, log) {
         }
         log.trace(`Server response: status=${result.status} hasRequests=${!!result.body?.requests}`)
         if (result.body?.requests) {
-          return handleCallbackRequests(result.body.requests, { config, log })
+          return handleCallbackRequests(result.body.requests, {
+            config,
+            log,
+            transcriptPath: transcriptOf(hookPayload),
+          })
         }
       })
       .catch((err) => {
@@ -204,14 +211,14 @@ export async function hookSyncCommand(config, log) {
   muteConsole()
 
   try {
-    const { result } = await sendHookSync(config, log)
+    const { result, transcriptPath } = await sendHookSync(config, log)
 
     if (!result || result.status === 0) {
       outputClaudeSystemMessage(`Observe AI server is not running. Run /observe status for help.`)
       return
     }
 
-    handleSuccessResponse(result, config, log)
+    handleSuccessResponse(result, transcriptPath, config, log)
   } catch (err) {
     log.error(`hook-sync failed: ${err.message}`)
     outputClaudeSystemMessage(`Observe AI: internal error. Run /observe status for help.`)
@@ -226,11 +233,11 @@ export async function hookAutostartCommand(config, log) {
   muteConsole()
 
   try {
-    const { result, envelope } = await sendHookSync(config, log)
+    const { result, envelope, transcriptPath } = await sendHookSync(config, log)
 
     // Server is reachable — handle normally
     if (result && result.status !== 0) {
-      handleSuccessResponse(result, config, log)
+      handleSuccessResponse(result, transcriptPath, config, log)
       return
     }
 
@@ -288,7 +295,7 @@ export async function hookAutostartCommand(config, log) {
       if (retry.status !== 0) {
         log.info('Event delivered after auto-start')
         if (retry.body?.requests) {
-          await handleCallbackRequests(retry.body.requests, { config, log })
+          await handleCallbackRequests(retry.body.requests, { config, log, transcriptPath })
         }
       } else {
         log.error(`Event delivery failed after auto-start: ${retry.error}`)

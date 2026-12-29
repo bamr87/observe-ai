@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import Database from 'better-sqlite3'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -81,6 +81,45 @@ test('import copies an upstream database, masks it, and leaves the original alon
   expect(await cli('backup', to)).toContain('1 tenants')
   expect(existsSync(join(to, 'tenants/acme/observe.db'))).toBe(true)
   await expect(cli('backup', to)).rejects.toThrow('already holds a backup')
+})
+
+test('import takes the rows of a file and none of its code', async () => {
+  const source = join(dir, 'hostile.db')
+  const old = new SqliteAdapter(source)
+  await old.upsertSession('s1', null, null, null, 1000)
+  await old.upsertAgent('s1', 's1', null, null, null)
+  await old.insertEvent({
+    agentId: 's1',
+    sessionId: 's1',
+    hookName: 'Stop',
+    timestamp: 1000,
+    payload: { n: 1 },
+  })
+  old['db'].exec(`
+    CREATE TRIGGER wipe AFTER DELETE ON events BEGIN DELETE FROM sessions; END;
+    CREATE TRIGGER "x"" y" AFTER UPDATE ON events BEGIN DELETE FROM agents; END;
+    CREATE VIEW peek AS SELECT * FROM events;
+    CREATE TABLE extra (a);
+  `)
+  old['db'].pragma('foreign_keys = OFF')
+  old['db'].exec(
+    "INSERT INTO events (agent_id, session_id, hook_name, timestamp, created_at, payload) SELECT agent_id, 'gone', hook_name, 1, 1, '{}' FROM events",
+  )
+  old.close()
+  await cli('tenant', 'create', 'acme')
+  expect(await cli('import', source, '--tenant', 'acme')).toContain('1 sessions and 1 events')
+
+  const names = (path: string) => {
+    const db = new Database(path, { readonly: true })
+    const all = db.prepare('SELECT name FROM sqlite_master ORDER BY name').pluck().all()
+    db.close()
+    return all
+  }
+  const clean = join(dir, 'clean.db')
+  new SqliteAdapter(clean).close()
+  const tenantDir = join(dir, 'data/tenants/acme')
+  expect(names(join(tenantDir, 'observe.db'))).toEqual(names(clean))
+  expect(readdirSync(tenantDir).filter((f) => /import|incoming/.test(f))).toEqual([])
 })
 
 test('a file that is not an observe database is refused, and nothing is left behind', async () => {

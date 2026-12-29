@@ -2,6 +2,7 @@
 import { Hono } from 'hono'
 import type { EventStore, AgentPatch } from '../storage/types'
 import { apiError } from '../errors'
+import { MAX_NAME_CHARS, MAX_TEXT_CHARS } from '../limits'
 
 type Env = { Variables: { store: EventStore } }
 
@@ -45,9 +46,10 @@ router.patch('/agents/:id', async (c) => {
   }
 
   const patch: AgentPatch = {}
-  if ('name' in body) patch.name = coerceNullableString(body.name)
-  if ('description' in body) patch.description = coerceNullableString(body.description)
-  if ('agent_type' in body) patch.agent_type = coerceNullableString(body.agent_type)
+  if ('name' in body) patch.name = coerceNullableString(body.name, MAX_NAME_CHARS)
+  if ('description' in body)
+    patch.description = coerceNullableString(body.description, MAX_TEXT_CHARS)
+  if ('agent_type' in body) patch.agent_type = coerceNullableString(body.agent_type, MAX_NAME_CHARS)
   // `id` and `agent_class` and any other keys are silently ignored.
 
   const updated = await store.patchAgent(agentId, patch)
@@ -55,9 +57,9 @@ router.patch('/agents/:id', async (c) => {
   return c.json(rowToAgent(updated))
 })
 
-function coerceNullableString(v: unknown): string | null {
+function coerceNullableString(v: unknown, max: number): string | null {
   if (v == null) return null
-  return String(v)
+  return String(v).slice(0, max)
 }
 
 export default router

@@ -1,8 +1,9 @@
 // app/server/src/routes/sessions.ts
 import { Hono } from 'hono'
-import type { EventStore } from '../storage/types'
+import type { EventCursor, EventStore } from '../storage/types'
 import { config } from '../config'
 import { apiError } from '../errors'
+import { MAX_NAME_CHARS } from '../limits'
 
 function deriveSessionStatus(stoppedAt: number | null | undefined): string {
   return stoppedAt ? 'ended' : 'active'
@@ -24,6 +25,24 @@ type Env = {
 const LOG_LEVEL = config.logLevel
 
 const router = new Hono<Env>()
+
+/** On an answer that is not the last page: pass it back as `?cursor=`. */
+export const NEXT_CURSOR_HEADER = 'X-Next-Cursor'
+const MAX_LISTED = 10_000
+
+const writeCursor = ({ timestamp, id }: EventCursor) => `${timestamp}_${id}`
+function readCursor(raw: string): EventCursor | null {
+  const m = /^(-?\d+(?:\.\d+)?)_(\d+)$/.exec(raw)
+  return m ? { timestamp: Number(m[1]), id: Number(m[2]) } : null
+}
+
+/** A whole number from the query, or undefined when it is missing or not one. */
+function whole(raw: string | undefined): number | undefined {
+  const n = raw ? parseInt(raw, 10) : NaN
+  return Number.isFinite(n) ? n : undefined
+}
+const listed = (raw: string | undefined, standard: number) =>
+  Math.min(Math.max(1, whole(raw) ?? standard), MAX_LISTED)
 
 function rowToRecentSession(r: any) {
   return {
@@ -48,11 +67,11 @@ function rowToRecentSession(r: any) {
 // GET /sessions/recent
 router.get('/sessions/recent', async (c) => {
   const store = c.get('store')
-  const limit = c.req.query('limit') ? parseInt(c.req.query('limit')!) : 20
   // Optional activity window: only sessions with last activity >= since (ms).
-  const sinceRaw = c.req.query('since') ? parseInt(c.req.query('since')!) : NaN
-  const since = Number.isFinite(sinceRaw) ? sinceRaw : undefined
-  const rows = await store.getRecentSessions(limit, since)
+  const rows = await store.getRecentSessions(
+    listed(c.req.query('limit'), 20),
+    whole(c.req.query('since')),
+  )
   return c.json(rows.map(rowToRecentSession))
 })
 
@@ -62,8 +81,7 @@ router.get('/sessions/recent', async (c) => {
 // immediately throw away.
 router.get('/sessions/unassigned', async (c) => {
   const store = c.get('store')
-  const limit = c.req.query('limit') ? parseInt(c.req.query('limit')!) : 100
-  const rows = await store.getUnassignedSessions(limit)
+  const rows = await store.getUnassignedSessions(listed(c.req.query('limit'), 100))
   return c.json(rows.map(rowToRecentSession))
 })
 
@@ -111,11 +129,13 @@ router.get('/sessions/:id/agents', async (c) => {
 // these; clients pass `?fields=sessionId,cwd,createdAt,_meta` to opt in.
 const OPT_IN_FIELDS = new Set(['sessionId', 'cwd', 'createdAt', '_meta'])
 
-// GET /sessions/:id/events
+// GET /sessions/:id/events — in time order, a page at a time. The body is a plain
+// list; the X-Next-Cursor header is there while more may follow.
 router.get('/sessions/:id/events', async (c) => {
   const store = c.get('store')
   const sessionId = decodeURIComponent(c.req.param('id'))
-  const sinceParam = c.req.query('since')
+  const cursorParam = c.req.query('cursor')
+  const search = c.req.query('search') || undefined
   const agentIdParam = c.req.query('agentId')
   const fieldsParam = c.req.query('fields')
 
@@ -126,15 +146,22 @@ router.get('/sessions/:id/events', async (c) => {
       .filter((f) => OPT_IN_FIELDS.has(f)),
   )
 
-  const rows = sinceParam
-    ? await store.getEventsSince(sessionId, parseInt(sinceParam))
-    : await store.getEventsForSession(sessionId, {
-        agentIds: agentIdParam ? agentIdParam.split(',') : undefined,
-        hookName: c.req.query('hookName') || undefined,
-        search: c.req.query('search') || undefined,
-        limit: c.req.query('limit') ? parseInt(c.req.query('limit')!) : undefined,
-        offset: c.req.query('offset') ? parseInt(c.req.query('offset')!) : undefined,
-      })
+  const after = cursorParam ? readCursor(cursorParam) : undefined
+  if (after === null) return apiError(c, 400, 'cursor is not one this server gave')
+  if (c.req.query('offset')) return apiError(c, 400, 'offset is gone; use cursor')
+  if (search && search.length > MAX_NAME_CHARS) {
+    return apiError(c, 400, `search is limited to ${MAX_NAME_CHARS} characters`)
+  }
+
+  const { rows, next } = await store.getEventsForSession(sessionId, {
+    agentIds: agentIdParam ? agentIdParam.split(',') : undefined,
+    hookName: c.req.query('hookName') || undefined,
+    search,
+    since: whole(c.req.query('since')),
+    after,
+    limit: whole(c.req.query('limit')),
+  })
+  if (next) c.header(NEXT_CURSOR_HEADER, writeCursor(next))
 
   interface EventRow {
     id: number
@@ -173,7 +200,7 @@ router.patch('/sessions/:id', async (c) => {
     const data = (await c.req.json()) as Record<string, unknown>
 
     if (typeof data.slug === 'string') {
-      const slug = data.slug.trim()
+      const slug = data.slug.trim().slice(0, MAX_NAME_CHARS)
       if (!slug) return apiError(c, 400, 'slug must not be empty')
       await store.updateSessionSlug(sessionId, slug)
 
@@ -210,7 +237,8 @@ router.patch('/sessions/:id/metadata', async (c) => {
       return apiError(c, 400, 'Provide at least one key to patch')
     }
 
-    await store.patchSessionMetadata(sessionId, patch)
+    const fits = await store.patchSessionMetadata(sessionId, patch)
+    if (!fits) return apiError(c, 413, "This session's metadata would be too large")
     return c.json({ ok: true })
   } catch {
     return apiError(c, 400, 'Invalid request')

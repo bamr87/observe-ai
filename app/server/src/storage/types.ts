@@ -28,12 +28,28 @@ export interface InsertEventResult {
   eventId: number
 }
 
-export interface EventFilters {
+/** Where a page of events ended. The next one starts after it. */
+export interface EventCursor {
+  timestamp: number
+  id: number
+}
+
+export interface EventQuery {
   agentIds?: string[]
   hookName?: string
+  /** Text to find in the payload. Letters match in either case, a-z only. */
   search?: string
+  /** Only events later than this time. */
+  since?: number
+  after?: EventCursor
+  /** At most this many. A page also ends when it has enough bytes. */
   limit?: number
-  offset?: number
+}
+
+export interface EventPage {
+  rows: StoredEvent[]
+  /** Set when there may be more, even if this page holds few rows or none. */
+  next: EventCursor | null
 }
 
 export interface StoredEvent {
@@ -104,7 +120,7 @@ export interface EventStore {
   patchAgent(id: string, patch: AgentPatch): Promise<any | null>
   updateAgentType(id: string, agentType: string): Promise<void>
   updateSessionStatus(id: string, status: string): Promise<void>
-  patchSessionMetadata(sessionId: string, patch: Record<string, unknown>): Promise<void>
+  patchSessionMetadata(sessionId: string, patch: Record<string, unknown>): Promise<boolean>
   updateSessionSlug(sessionId: string, slug: string): Promise<void>
   updateSessionProject(sessionId: string, projectId: number): Promise<void>
   updateAgentName(agentId: string, name: string): Promise<void>
@@ -121,13 +137,13 @@ export interface EventStore {
   getProjects(): Promise<any[]>
   getSessionsForProject(projectId: number): Promise<any[]>
   getSessionById(sessionId: string): Promise<any | null>
+  /** The session's own columns. getSessionById also counts its events, which takes time. */
+  getSessionRow(sessionId: string): Promise<any | null>
   getSessionTranscriptPath(sessionId: string): Promise<string | null>
   getAgentById(agentId: string): Promise<any | null>
   getSessionsWithPendingNotifications(sinceTs: number): Promise<any[]>
   getAgentsForSession(sessionId: string): Promise<any[]>
-  getEventsForSession(sessionId: string, filters?: EventFilters): Promise<StoredEvent[]>
-  getEventsForAgent(agentId: string): Promise<StoredEvent[]>
-  getEventsSince(sessionId: string, sinceTimestamp: number): Promise<StoredEvent[]>
+  getEventsForSession(sessionId: string, query?: EventQuery): Promise<EventPage>
   deleteSession(sessionId: string): Promise<{ events: number; agents: number }>
   deleteSessions(
     sessionIds: string[],

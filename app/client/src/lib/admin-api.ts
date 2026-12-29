@@ -9,6 +9,7 @@ export interface TenantSettings {
   retentionDays: number
   content: ContentMode
   maxEventsPerMinute: number
+  maxBytesPerMinute: number
   maxDbBytes: number
   transcripts: boolean
 }

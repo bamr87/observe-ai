@@ -210,7 +210,7 @@ describe('GET /api/sessions/:sessionId/transcript-stats', () => {
     expect(res.status).toBe(500)
     const body = await res.json()
     expect(body.error).toBe('parse_error')
-    expect(body.message).toContain('boom')
+    expect(body.message).not.toContain('boom')
     vi.doUnmock('../transcript-parser')
   })
 })

@@ -46,3 +46,19 @@ export function sameOrigin(
     return false
   }
 }
+
+export function callerIp(
+  forwardedFor: string | string[] | undefined,
+  address: string | undefined,
+  cfg: { trustProxy: boolean },
+): string {
+  if (cfg.trustProxy) {
+    // The last hop is the one our own proxy wrote; earlier ones are claims.
+    const last = String(forwardedFor ?? '')
+      .split(',')
+      .pop()!
+      .trim()
+    if (last) return last.slice(0, 64)
+  }
+  return address ?? 'unknown'
+}

@@ -27,9 +27,17 @@ type Env = {
 const router = new Hono<Env>()
 
 const MAX_NAME = 100
+const MAX_FILTERS = 200
+const MAX_PATTERNS = 20
+// Compiling is what costs: `\\pL{1000}` is nine characters and a thousand states.
+const MAX_REGEX_CHARS = 500
+const MAX_REGEX_CHARS_IN_ALL = 1000
+const MAX_CONFIG_CHARS = 2000
 const ALLOWED_TARGETS = new Set(['hook', 'tool', 'payload'])
 const ALLOWED_DISPLAY = new Set(['primary', 'secondary'])
 const ALLOWED_COMBINATOR = new Set(['and', 'or'])
+
+const EDITABLE = ['name', 'pillName', 'display', 'combinator', 'patterns', 'config'] as const
 
 interface ValidatedInput {
   name: string
@@ -63,11 +71,20 @@ function validateInput(
     return { ok: false, reason: 'combinator must be and or or' }
   if (!Array.isArray(body.patterns) || body.patterns.length === 0)
     return { ok: false, reason: 'patterns must be a non-empty array' }
+  if (body.patterns.length > MAX_PATTERNS)
+    return { ok: false, reason: `a filter can have ${MAX_PATTERNS} patterns` }
+  let regexChars = 0
   for (const p of body.patterns) {
     if (!p || !ALLOWED_TARGETS.has(p.target))
       return { ok: false, reason: 'each pattern target must be hook, tool, or payload' }
     if (typeof p.regex !== 'string' || p.regex === '')
       return { ok: false, reason: 'each pattern regex must be a non-empty string' }
+    regexChars += p.regex.length
+    if (p.regex.length > MAX_REGEX_CHARS || regexChars > MAX_REGEX_CHARS_IN_ALL)
+      return {
+        ok: false,
+        reason: `a regex can have ${MAX_REGEX_CHARS} characters, and all of a filter's ${MAX_REGEX_CHARS_IN_ALL}`,
+      }
     if (p.negate !== undefined && typeof p.negate !== 'boolean')
       return { ok: false, reason: 'pattern negate must be a boolean when present' }
     if (p.flags !== undefined) {
@@ -107,6 +124,8 @@ function validateInput(
     if (body.config === null || typeof body.config !== 'object' || Array.isArray(body.config)) {
       return { ok: false, reason: 'config must be a JSON object when present' }
     }
+    if (JSON.stringify(body.config).length > MAX_CONFIG_CHARS)
+      return { ok: false, reason: `config must be at most ${MAX_CONFIG_CHARS} characters of JSON` }
     config = body.config
   }
   return {
@@ -127,8 +146,11 @@ router.get('/filters', async (c) => {
   return c.json(await store.listFilters())
 })
 
+const tooMany = async (store: EventStore) => (await store.listFilters()).length >= MAX_FILTERS
+
 router.post('/filters', async (c) => {
   const store = c.get('store')
+  if (await tooMany(store)) return apiError(c, 409, `There are ${MAX_FILTERS} filters already`)
   const broadcast = c.get('broadcastToAll')
   let body: any
   try {
@@ -161,42 +183,20 @@ router.patch('/filters/:id', async (c) => {
   // Defaults are no longer locked — users can edit any field. `kind`
   // stays immutable so the reload-defaults flow has a stable set to
   // operate on; resetDefaultFilters re-runs the seed by id.
+  if (body.kind !== undefined) return apiError(c, 400, 'kind is immutable')
+
   const patch: Record<string, unknown> = {}
-  if (body.name !== undefined) {
-    if (typeof body.name !== 'string' || body.name.trim() === '')
-      return apiError(c, 400, 'name must not be empty')
-    patch.name = body.name.trim()
-  }
-  if (body.pillName !== undefined) {
-    if (typeof body.pillName !== 'string' || body.pillName.trim() === '')
-      return apiError(c, 400, 'pillName must not be empty')
-    patch.pillName = body.pillName.trim()
-  }
-  if (body.display !== undefined) {
-    if (!ALLOWED_DISPLAY.has(body.display)) return apiError(c, 400, 'invalid display')
-    patch.display = body.display
-  }
-  if (body.combinator !== undefined) {
-    if (!ALLOWED_COMBINATOR.has(body.combinator)) return apiError(c, 400, 'invalid combinator')
-    patch.combinator = body.combinator
-  }
-  if (body.patterns !== undefined) {
-    const stub = { ...existing, ...body }
-    const v = validateInput(stub)
+  const sent = EDITABLE.filter((key) => body[key] !== undefined)
+  if (sent.length > 0) {
+    // Checked with the fields it already has: the result has to be a valid filter.
+    const v = validateInput({ ...existing, ...body })
     if (!v.ok) return apiError(c, 400, v.reason)
-    patch.patterns = v.value.patterns
+    for (const key of sent) patch[key] = v.value[key]
   }
   if (body.enabled !== undefined) {
     if (typeof body.enabled !== 'boolean') return apiError(c, 400, 'enabled must be boolean')
     patch.enabled = body.enabled
   }
-  if (body.config !== undefined) {
-    if (body.config === null || typeof body.config !== 'object' || Array.isArray(body.config)) {
-      return apiError(c, 400, 'config must be a JSON object')
-    }
-    patch.config = body.config
-  }
-  if (body.kind !== undefined) return apiError(c, 400, 'kind is immutable')
 
   const filter = await store.updateFilter(id, patch as any)
   broadcast({ type: 'filter:updated', filter })
@@ -222,6 +222,7 @@ router.post('/filters/:id/duplicate', async (c) => {
   const id = c.req.param('id')
   const existing = await store.getFilterById(id)
   if (!existing) return apiError(c, 404, 'filter not found')
+  if (await tooMany(store)) return apiError(c, 409, `There are ${MAX_FILTERS} filters already`)
   const filter = await store.duplicateFilter(id)
   broadcast({ type: 'filter:created', filter })
   return c.json(filter, 201)

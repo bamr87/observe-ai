@@ -65,7 +65,7 @@ export async function main(argv: string[], print: (line: string) => void): Promi
         }
         return 0
       case 'tenant create': {
-        const t = control.createTenant({ id: need(arg, 'the tenant id'), name: values.name })
+        const t = platform.createTenant({ id: need(arg, 'the tenant id'), name: values.name })
         record('tenant.create', t.id)
         print(`Created tenant ${t.id}`)
         return 0
@@ -83,8 +83,7 @@ export async function main(argv: string[], print: (line: string) => void): Promi
         if (!control.getTenant(id)) throw new ControlError(`no tenant ${id}`)
         if (!values.yes)
           throw new ControlError(`add --yes to delete tenant ${id} and all its tokens`)
-        control.deleteTenant(id)
-        const movedTo = stores.retire(id)
+        const movedTo = platform.deleteTenant(id)
         record('tenant.delete', id)
         print(
           movedTo ? `Deleted ${id}. Its data is in ${movedTo}` : `Deleted ${id}. It held no data`,

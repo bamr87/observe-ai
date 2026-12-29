@@ -1,8 +1,10 @@
 // Bring a database from Agents Observe (or another Observe AI) into a tenant.
 //
 // The source is opened read-only and copied with SQLite's backup, so the tool
-// that owns it can keep running. The copy then goes through the tenant's
-// content mode: the original stored everything as sent, secrets included.
+// that owns it can keep running. Its rows then go into a database this server
+// made, because the file may come from anywhere: a trigger or a view in it would
+// otherwise run on every event the tenant records from then on. Last comes the
+// tenant's content mode: the original stored everything as sent, secrets included.
 
 import Database from 'better-sqlite3'
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
@@ -16,6 +18,44 @@ export interface ImportResult {
   sessions: number
   events: number
   redactions: number
+}
+
+const TABLES = ['projects', 'sessions', 'agents', 'events', 'filters']
+
+/** Copy the rows of `from` into `to`, a new database, and nothing but the rows. */
+async function copyRows(from: string, to: string): Promise<void> {
+  const theirs = new Database(from)
+  theirs.pragma('trusted_schema = OFF')
+  const code = theirs
+    .prepare("SELECT type, name FROM sqlite_master WHERE type IN ('trigger','view')")
+    .all() as { type: string; name: string }[]
+  for (const { type, name } of code) theirs.exec(`DROP ${type} "${name.replaceAll('"', '""')}"`)
+  theirs.close()
+  new SqliteAdapter(from).close() // bring an older schema up to date
+
+  new SqliteAdapter(to).close()
+  const db = new Database(to)
+  db.pragma('trusted_schema = OFF')
+  db.pragma('foreign_keys = OFF') // the tables arrive one after the other
+  db.prepare('ATTACH ? AS theirs').run(from)
+  const columns = (schema: string, table: string) =>
+    (db.pragma(`${schema}.table_info(${table})`) as { name: string }[]).map((c) => c.name)
+  db.transaction(() => {
+    for (const table of TABLES) {
+      const has = new Set(columns('theirs', table))
+      const both = columns('main', table)
+        .filter((c) => has.has(c))
+        .join(', ')
+      db.exec(`DELETE FROM main.${table}`)
+      db.exec(`INSERT INTO main.${table} (${both}) SELECT ${both} FROM theirs.${table}`)
+    }
+  })()
+  db.close()
+
+  // Here only: this server's own databases enforce their references.
+  const store = new SqliteAdapter(to)
+  await store.repairOrphans()
+  store.close()
 }
 
 export async function importDatabase(
@@ -39,11 +79,13 @@ export async function importDatabase(
 
   const target = platform.stores.dbPath(tenantId)
   const work = `${target}.importing`
+  const incoming = `${target}.incoming`
   const remove = (path: string) => {
     for (const suffix of ['', '-wal', '-shm']) rmSync(path + suffix, { force: true })
   }
   mkdirSync(platform.stores.dir(tenantId), { recursive: true, mode: 0o700 })
   remove(work)
+  remove(incoming)
 
   try {
     const from = new Database(source, { readonly: true, fileMustExist: true })
@@ -54,12 +96,13 @@ export async function importDatabase(
         )
         .all()
       if (tables.length !== 3) throw new ControlError(`${source} is not an Agents Observe database`)
-      await from.backup(work)
+      await from.backup(incoming)
     } finally {
       from.close()
     }
 
-    new SqliteAdapter(work).close() // bring an older schema up to date
+    await copyRows(incoming, work)
+    remove(incoming)
 
     const db = new Database(work)
     let redactions = 0
@@ -107,7 +150,6 @@ export async function importDatabase(
       })()
     }
     // VACUUM also drops the freed pages, which still hold the text just masked.
-    db.pragma('auto_vacuum = INCREMENTAL')
     db.exec('VACUUM')
     db.pragma('wal_checkpoint(TRUNCATE)')
     const count = (table: string) =>
@@ -120,5 +162,6 @@ export async function importDatabase(
     return result
   } finally {
     remove(work)
+    remove(incoming)
   }
 }

@@ -10,11 +10,12 @@ import { checkShutdown, cancelPendingShutdown } from './consumer-tracker'
 import type { Platform } from './platform/platform'
 import type { Principal } from './platform/control-db'
 import { can } from './platform/permissions'
-import { allowedHost, sameOrigin } from './platform/origin'
+import { MAX_ID_CHARS } from './limits'
+import { allowedHost, callerIp, sameOrigin } from './platform/origin'
 
 const RECHECK_MS = 15_000
 /** A client this far behind is dropped; it reloads its state on reconnect. */
-const MAX_BUFFERED_BYTES = 16 * 1024 * 1024
+const MAX_BUFFERED_BYTES = 8 * 1024 * 1024
 
 export interface StreamClient {
   ws: WebSocket
@@ -59,6 +60,9 @@ export function authorizeStream(platform: Platform, req: IncomingMessage): Verdi
     return !!tenant && (tenant.status === 'active' || principal.tenantId === null)
   }
   if (!open()) return { status: 403, reason: 'Forbidden' }
+  let streams = 0
+  for (const client of clients) if (client.tenantId === tenantId) streams++
+  if (streams >= config.maxStreamsPerTenant) return { status: 429, reason: 'Too Many Streams' }
   return {
     client: {
       tenantId,
@@ -82,6 +86,12 @@ export function attachWebSocket(server: Server, platform: Platform): () => void 
       if ((req.url ?? '').split('?')[0] !== '/api/events/stream') return refuse(404, 'Not Found')
       const verdict = authorizeStream(platform, req)
       if ('status' in verdict) return refuse(verdict.status, verdict.reason)
+      const { principal, tenantId } = verdict.client
+      platform.recordEntry(
+        principal,
+        tenantId,
+        callerIp(req.headers['x-forwarded-for'], req.socket.remoteAddress, config),
+      )
       wss.handleUpgrade(req, socket, head, (ws) => accept({ ws, ...verdict.client }))
     } catch (err) {
       console.error('[WS] handshake failed:', err)
@@ -103,7 +113,7 @@ export function attachWebSocket(server: Server, platform: Platform): () => void 
         return // not ours; the stream carries nothing a client must get right
       }
       if (msg?.type === 'subscribe' && typeof msg.sessionId === 'string') {
-        client.sessionId = msg.sessionId
+        if (msg.sessionId.length <= MAX_ID_CHARS) client.sessionId = msg.sessionId
       } else if (msg?.type === 'unsubscribe') {
         client.sessionId = null
       }
@@ -148,14 +158,15 @@ export function dropClients(match: (client: StreamClient) => boolean): void {
 }
 
 function send(match: (client: StreamClient) => boolean, message: object): void {
-  let json: string | undefined
+  // Encoded once: every client's queue then points at the same bytes.
+  let data: Buffer | undefined
   for (const client of clients) {
     if (!match(client) || client.ws.readyState !== WebSocket.OPEN) continue
     if (client.ws.bufferedAmount > MAX_BUFFERED_BYTES) {
       client.ws.terminate()
       continue
     }
-    client.ws.send((json ??= JSON.stringify(message)))
+    client.ws.send((data ??= Buffer.from(JSON.stringify(message))), { binary: false })
   }
 }
 

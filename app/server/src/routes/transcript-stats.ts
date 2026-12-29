@@ -64,16 +64,18 @@ router.get('/sessions/:sessionId/transcript-stats', async (c) => {
     }
     return c.json(settings.content === 'full' ? stats : redactValue(stats, () => {}), 200)
   } catch (err: any) {
+    // The detail names files on the server, so it goes to the log only.
+    console.error(`[transcript-stats] ${c.get('tenant').id}:`, err)
     if (err?.code === 'EACCES') {
       return c.json(
         {
           error: 'file_unreadable',
-          message: `Transcript file exists but is not readable by the server process: ${err.message}`,
+          message: 'The server is not allowed to read this transcript file.',
         },
         403,
       )
     }
-    return c.json({ error: 'parse_error', message: err?.message ?? String(err) }, 500)
+    return c.json({ error: 'parse_error', message: 'The transcript could not be read.' }, 500)
   }
 })
 

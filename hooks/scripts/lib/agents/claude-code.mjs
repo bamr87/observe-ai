@@ -57,8 +57,6 @@ export function buildHookEvent(config, log, payload) {
  *
  * @param {object} args
  * @param {string} [args.transcriptPath] Absolute path to the jsonl transcript.
- * @param {string} [args.transcript_path] Snake-case alias accepted for
- *   back-compat with older callers.
  * @param {string} [args.agentClass] The session's agent class — always
  *   "claude-code" by the time this handler is dispatched, but kept in
  *   the arg signature for symmetry with other agents.
@@ -69,7 +67,7 @@ export function buildHookEvent(config, log, payload) {
  * @param {object} ctx.log Logger with debug/warn/etc.
  */
 export function getSessionInfo(args, { log }) {
-  const transcriptPath = args?.transcriptPath ?? args?.transcript_path
+  const transcriptPath = args?.transcriptPath
   if (!transcriptPath) {
     log.debug('claude-code.getSessionInfo: no transcriptPath provided')
     return null

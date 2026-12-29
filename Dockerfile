@@ -25,6 +25,7 @@ COPY --from=builder /app/server/node_modules server/node_modules
 COPY --from=builder /app/client/dist client/dist
 COPY app/server/src server/src
 COPY collectors collectors
+COPY hooks/scripts/lib/proof.mjs hooks/scripts/lib/
 COPY app/server/tsconfig.json app/server/package.json server/
 COPY VERSION CHANGELOG.md LICENSE NOTICE ./
 

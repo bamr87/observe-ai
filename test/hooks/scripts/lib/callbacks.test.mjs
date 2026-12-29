@@ -106,13 +106,12 @@ describe('getSessionInfo callback dispatch', () => {
           cmd: 'getSessionInfo',
           callback: '/api/callbacks/session-info/s1',
           args: {
-            transcript_path: transcriptPath,
             agentClass: 'claude-code',
             cwd: '/tmp/x',
           },
         },
       ],
-      { config, log },
+      { config, log, transcriptPath },
     )
 
     expect(received).toHaveLength(1)
@@ -163,12 +162,11 @@ describe('getSessionInfo callback dispatch', () => {
           cmd: 'getSessionInfo',
           callback: '/api/callbacks/session-info/s1',
           args: {
-            transcript_path: transcriptPath,
             agentClass: 'codex',
           },
         },
       ],
-      { config, log },
+      { config, log, transcriptPath },
     )
 
     expect(received).toHaveLength(1)

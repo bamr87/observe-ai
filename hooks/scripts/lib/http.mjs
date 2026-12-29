@@ -3,6 +3,7 @@
 
 import { request } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { challenge, isLocalUrl } from './proof.mjs'
 
 // Auto timeout requests if they don't return in 5 seconds
 const HTTP_DEFAULT_TIMEOUT = 5000
@@ -61,7 +62,22 @@ export function httpRequest(url, options, body) {
   })
 }
 
-export function postJson(url, data, { fireAndForget = false, log, token } = {}) {
+/**
+ * POST to the server. With a token and a local address, the server is asked for
+ * proof first; without it nothing is sent, and the result is a 401.
+ */
+export async function postJson(url, data, { fireAndForget = false, log, token } = {}) {
+  if (token && isLocalUrl(url)) {
+    const question = challenge(token)
+    const api = /^.*?\/api\//.exec(url)?.[0]
+    const answer = question && api ? await getJson(api + question.path, { log }) : null
+    if (answer?.status === 0) return answer
+    if (!question?.answeredBy(answer?.body)) {
+      const error = 'whoever answers there does not know this token, so nothing was sent'
+      log && log.error(`${url}: ${error}`)
+      return { status: 401, body: null, error }
+    }
+  }
   const body = JSON.stringify(data)
   return httpRequest(
     url,

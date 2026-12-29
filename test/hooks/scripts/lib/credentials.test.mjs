@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createHash, createHmac } from 'node:crypto'
 import { createServer } from 'node:http'
 import {
   mkdirSync,
@@ -113,12 +114,13 @@ describe('callback addresses from the server', () => {
         {
           name: 'getSessionInfo',
           callback: `@127.0.0.1:${evil.address().port}/api/callbacks/session-info/s`,
-          args: { agentClass: 'claude-code', transcriptPath: transcript },
+          args: { agentClass: 'claude-code' },
         },
       ],
       {
         config: { ...config, baseOrigin: origin, allowedCallbacks: new Set(['getSessionInfo']) },
         log,
+        transcriptPath: transcript,
       },
     )
     evil.close()
@@ -127,17 +129,29 @@ describe('callback addresses from the server', () => {
   })
 })
 
+/** What app/server/src/platform/tokens.ts answers, for the token it was given. */
+function proofFor(token, url) {
+  const nonce = new URL(url, 'http://x').searchParams.get('nonce')
+  const hash = createHash('sha256').update(token.slice(17)).digest('hex')
+  return createHmac('sha256', hash).update(`observe-ai proof ${nonce}`).digest('hex')
+}
+
 describe('the hook command', () => {
-  it('signs events, and says so when the server refuses the token', async () => {
+  /** A server on a local port, and a hook that sends one event to it. */
+  async function withServer(answer) {
     const seen = []
-    let status = 201
     const server = createServer((req, res) => {
-      seen.push(req.headers.authorization)
-      res.writeHead(status, { 'Content-Type': 'application/json' }).end('{"id":1}')
+      let body = ''
+      req.on('data', (c) => (body += c))
+      req.on('end', () => {
+        seen.push({ url: req.url, authorization: req.headers.authorization, body })
+        const { status = 200, json } = answer(req)
+        res
+          .writeHead(status, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify(json ?? {}))
+      })
     })
     await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
-    mkdirSync(join(dir, 'data'))
-    const creds = ensureLocalCredentials({ dataDir: join(dir, 'data') })
     const run = () =>
       new Promise((ok) => {
         const child = execFile(
@@ -157,12 +171,44 @@ describe('the hook command', () => {
           JSON.stringify({ session_id: 's', hook_event_name: 'SessionStart', cwd: '/x' }),
         )
       })
+    return { seen, run, close: () => server.close() }
+  }
+  const localPair = () => {
+    mkdirSync(join(dir, 'data'))
+    return ensureLocalCredentials({ dataDir: join(dir, 'data') })
+  }
+
+  it('signs events, and says so when the server refuses the token', async () => {
+    const { ingestToken: token } = localPair()
+    let status = 201
+    const { seen, run, close } = await withServer((req) =>
+      req.url.startsWith('/api/auth/proof')
+        ? { json: { proof: proofFor(token, req.url) } }
+        : { status, json: { id: 1 } },
+    )
     expect(await run()).toContain('logging events')
     status = 401
-    expect(await run()).toContain('refused')
-    server.close()
-    expect(seen).toEqual([`Bearer ${creds.ingestToken}`, `Bearer ${creds.ingestToken}`])
-    expect(readFileSync(join(dir, 'logs/cli.log'), 'utf8')).not.toContain(creds.ingestToken)
+    expect(await run()).toContain('does not accept')
+    close()
+    expect(seen.map((r) => r.authorization)).toEqual([
+      undefined,
+      `Bearer ${token}`,
+      undefined,
+      `Bearer ${token}`,
+    ])
+    expect(readFileSync(join(dir, 'logs/cli.log'), 'utf8')).not.toContain(token)
+  })
+
+  it('sends another program on the port neither the token nor the event', async () => {
+    const { ingestToken: token } = localPair()
+    for (const proof of [undefined, 'ab', '0'.repeat(64)]) {
+      const { seen, run, close } = await withServer(() => ({ json: { ok: true, proof } }))
+      expect(await run()).toContain('does not accept')
+      close()
+      expect(seen).toHaveLength(1)
+      expect(JSON.stringify(seen)).not.toContain(token.slice(17))
+      expect(seen[0].body).toBe('')
+    }
   })
 })
 

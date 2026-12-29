@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto'
 import { linkSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { isLocalUrl } from './proof.mjs'
 
 export const CREDENTIALS_FILE = 'credentials.json'
 
@@ -19,15 +20,6 @@ export function generateToken() {
     }
   }
   return `oai_${id}_${randomBytes(32).toString('base64url')}`
-}
-
-/** True when the server is on this machine, where the local pair belongs. */
-export function isLocalUrl(url) {
-  try {
-    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)
-  } catch {
-    return false
-  }
 }
 
 function readCredentials(config) {

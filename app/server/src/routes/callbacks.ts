@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { EventStore } from '../storage/types'
 import { apiError } from '../errors'
 import { config } from '../config'
+import { MAX_NAME_CHARS, MAX_TEXT_CHARS } from '../limits'
 import { redactValue } from '../platform/redact'
 
 type Env = {
@@ -49,14 +50,17 @@ router.post('/callbacks/session-info/:sessionId', async (c) => {
 
     const gitBranch =
       data.git && typeof data.git.branch === 'string' && data.git.branch.trim()
-        ? data.git.branch.trim()
+        ? data.git.branch.trim().slice(0, MAX_NAME_CHARS)
         : null
     const gitRepo =
       data.git && typeof data.git.repository_url === 'string' && data.git.repository_url.trim()
-        ? data.git.repository_url.trim()
+        ? data.git.repository_url.trim().slice(0, MAX_TEXT_CHARS)
         : null
 
-    const explicitSlug = typeof data.slug === 'string' && data.slug.trim() ? data.slug.trim() : null
+    const explicitSlug =
+      typeof data.slug === 'string' && data.slug.trim()
+        ? data.slug.trim().slice(0, MAX_NAME_CHARS)
+        : null
 
     // Nothing useful — reject. Matches the old behavior where missing
     // slug returned 400; callers get an actionable error.
@@ -86,7 +90,9 @@ router.post('/callbacks/session-info/:sessionId', async (c) => {
     // Leaving slug null lets the next event re-trigger the callback.
     const uuidPrefix = sessionId.split('-')[0]
     const agentClass =
-      typeof data.agentClass === 'string' && data.agentClass.trim() ? data.agentClass.trim() : null
+      typeof data.agentClass === 'string' && data.agentClass.trim()
+        ? data.agentClass.trim().slice(0, MAX_NAME_CHARS)
+        : null
     const agentShortName = agentClass ? (agentClass.split('-')[0] ?? null) : null
     const slug =
       explicitSlug ??

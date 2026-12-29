@@ -38,13 +38,6 @@ describe('claude-code.getSessionInfo', () => {
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('cannot read transcript'))
   })
 
-  it('accepts the snake_case transcript_path alias for back-compat', () => {
-    const { path, dir } = writeTranscript([{ slug: 'snake', gitBranch: 'main' }])
-    const result = getSessionInfo({ transcript_path: path }, { log: makeLog() })
-    expect(result.slug).toBe('snake')
-    rmSync(dir, { recursive: true, force: true })
-  })
-
   it('extracts slug and gitBranch from top-level fields', () => {
     const { path, dir } = writeTranscript([
       { type: 'system' },

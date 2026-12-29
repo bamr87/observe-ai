@@ -16,7 +16,7 @@ export async function sweepTenant(platform: Platform, tenantId: string, days: nu
     for (;;) {
       const removed = lease.store.pruneEvents(cutoff, BATCH)
       events += removed
-      if (removed < BATCH) break
+      if (removed === 0) break
       await breathe()
     }
     const sessions = lease.store.pruneEmptySessions(cutoff)
@@ -29,6 +29,11 @@ export async function sweepTenant(platform: Platform, tenantId: string, days: nu
 }
 
 export async function sweep(platform: Platform): Promise<void> {
+  try {
+    platform.control.pruneAudit()
+  } catch (err) {
+    console.error('[retention] audit log failed:', err)
+  }
   for (const tenant of platform.control.listTenants()) {
     const days = tenant.settings.retentionDays
     if (days <= 0 || !platform.stores.exists(tenant.id)) continue

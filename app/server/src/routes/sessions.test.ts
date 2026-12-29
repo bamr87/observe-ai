@@ -147,7 +147,6 @@ describe('GET /api/sessions/:id/events — fields= allow-list', () => {
   let app: Hono<Env>
   const mockStore = {
     getEventsForSession: vi.fn(),
-    getEventsSince: vi.fn(),
     getSessionById: vi.fn(),
     updateSessionStatus: vi.fn(),
   }
@@ -168,19 +167,22 @@ describe('GET /api/sessions/:id/events — fields= allow-list', () => {
   })
 
   test('default response omits sessionId, cwd, createdAt, _meta', async () => {
-    mockStore.getEventsForSession.mockResolvedValue([
-      {
-        id: 1,
-        agent_id: 'agent-1',
-        session_id: 'sess-1',
-        hook_name: 'PreToolUse',
-        timestamp: 1000,
-        created_at: 2000,
-        cwd: '/tmp',
-        _meta: '{"foo":"bar"}',
-        payload: '{"x":1}',
-      },
-    ])
+    mockStore.getEventsForSession.mockResolvedValue({
+      next: null,
+      rows: [
+        {
+          id: 1,
+          agent_id: 'agent-1',
+          session_id: 'sess-1',
+          hook_name: 'PreToolUse',
+          timestamp: 1000,
+          created_at: 2000,
+          cwd: '/tmp',
+          _meta: '{"foo":"bar"}',
+          payload: '{"x":1}',
+        },
+      ],
+    })
     mockStore.getSessionById.mockResolvedValue({ stopped_at: null })
 
     const res = await app.request('/api/sessions/sess-1/events')
@@ -196,19 +198,22 @@ describe('GET /api/sessions/:id/events — fields= allow-list', () => {
   })
 
   test('fields=sessionId,cwd,createdAt,_meta returns the opt-in fields', async () => {
-    mockStore.getEventsForSession.mockResolvedValue([
-      {
-        id: 1,
-        agent_id: 'agent-1',
-        session_id: 'sess-1',
-        hook_name: 'PreToolUse',
-        timestamp: 1000,
-        created_at: 2000,
-        cwd: '/tmp',
-        _meta: '{"foo":"bar"}',
-        payload: '{"x":1}',
-      },
-    ])
+    mockStore.getEventsForSession.mockResolvedValue({
+      next: null,
+      rows: [
+        {
+          id: 1,
+          agent_id: 'agent-1',
+          session_id: 'sess-1',
+          hook_name: 'PreToolUse',
+          timestamp: 1000,
+          created_at: 2000,
+          cwd: '/tmp',
+          _meta: '{"foo":"bar"}',
+          payload: '{"x":1}',
+        },
+      ],
+    })
     mockStore.getSessionById.mockResolvedValue({ stopped_at: null })
 
     const res = await app.request(
@@ -232,19 +237,22 @@ describe('GET /api/sessions/:id/events — fields= allow-list', () => {
   })
 
   test('unknown fields in fields= are ignored', async () => {
-    mockStore.getEventsForSession.mockResolvedValue([
-      {
-        id: 1,
-        agent_id: 'agent-1',
-        session_id: 'sess-1',
-        hook_name: 'PreToolUse',
-        timestamp: 1000,
-        created_at: 2000,
-        cwd: '/tmp',
-        _meta: null,
-        payload: '{}',
-      },
-    ])
+    mockStore.getEventsForSession.mockResolvedValue({
+      next: null,
+      rows: [
+        {
+          id: 1,
+          agent_id: 'agent-1',
+          session_id: 'sess-1',
+          hook_name: 'PreToolUse',
+          timestamp: 1000,
+          created_at: 2000,
+          cwd: '/tmp',
+          _meta: null,
+          payload: '{}',
+        },
+      ],
+    })
     mockStore.getSessionById.mockResolvedValue({ stopped_at: null })
 
     const res = await app.request('/api/sessions/sess-1/events?fields=cwd,bogus,createdAt')

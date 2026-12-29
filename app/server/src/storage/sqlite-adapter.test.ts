@@ -675,7 +675,7 @@ describe('SqliteAdapter — events', () => {
       payload: { tool_use_id: 'toolu_abc123' },
     })
 
-    const events = await store.getEventsForSession(sessionId)
+    const { rows: events } = await store.getEventsForSession(sessionId)
     expect(events).toHaveLength(1)
     const payload = JSON.parse(events[0].payload) as Record<string, unknown>
     expect(payload.tool_use_id).toBe('toolu_abc123')
@@ -689,7 +689,7 @@ describe('SqliteAdapter — events', () => {
       hookName: 'PreToolUse',
       timestamp: 1000,
     })
-    const events = await store.getEventsForSession(sessionId)
+    const { rows: events } = await store.getEventsForSession(sessionId)
     expect(events[0].hook_name).toBe('PreToolUse')
   })
 
@@ -702,7 +702,7 @@ describe('SqliteAdapter — events', () => {
       timestamp: 1000,
       cwd: '/Users/joe/repo',
     })
-    const events = await store.getEventsForSession(sessionId)
+    const { rows: events } = await store.getEventsForSession(sessionId)
     expect(events[0].cwd).toBe('/Users/joe/repo')
   })
 
@@ -716,7 +716,7 @@ describe('SqliteAdapter — events', () => {
       payload: {},
       _meta: { session: { slug: 'testing' } },
     })
-    const events = await store.getEventsForSession(sessionId)
+    const { rows: events } = await store.getEventsForSession(sessionId)
     expect(events[0]._meta).toBe(JSON.stringify({ session: { slug: 'testing' } }))
   })
 
@@ -735,7 +735,7 @@ describe('SqliteAdapter — events', () => {
       timestamp: 2000,
     })
 
-    const onlyStop = await store.getEventsForSession(sessionId, { hookName: 'Stop' })
+    const { rows: onlyStop } = await store.getEventsForSession(sessionId, { hookName: 'Stop' })
     expect(onlyStop).toHaveLength(1)
     expect(onlyStop[0].hook_name).toBe('Stop')
   })
@@ -750,47 +750,12 @@ describe('SqliteAdapter — events', () => {
       timestamp: 1000,
     })
 
-    const events = await store.getEventsForSession(sessionId)
+    const { rows: events } = await store.getEventsForSession(sessionId)
     expect(events[0].created_at).toBeGreaterThanOrEqual(before)
     expect(events[0].created_at).toBeLessThanOrEqual(Date.now())
   })
 
-  test('getEventsForAgent returns only that agent events', async () => {
-    const projId = await store.createProject('proj1', 'Project 1')
-    await store.upsertSession('sess1', projId, null, null, 1000)
-    await store.upsertAgent('a1', 'sess1', null, null, null)
-    await store.upsertAgent('a2', 'sess1', null, null, 'sub')
-
-    await insertHookEvent({
-      agentId: 'a1',
-      sessionId: 'sess1',
-      hookName: 'UserPromptSubmit',
-      timestamp: 1000,
-    })
-    await insertHookEvent({
-      agentId: 'a2',
-      sessionId: 'sess1',
-      hookName: 'PreToolUse',
-      timestamp: 2000,
-    })
-    await insertHookEvent({
-      agentId: 'a1',
-      sessionId: 'sess1',
-      hookName: 'Stop',
-      timestamp: 3000,
-    })
-
-    const a1Events = await store.getEventsForAgent('a1')
-    expect(a1Events).toHaveLength(2)
-    expect(a1Events.every((e) => e.agent_id === 'a1')).toBe(true)
-    expect(a1Events[0].timestamp).toBeLessThanOrEqual(a1Events[1].timestamp)
-
-    const a2Events = await store.getEventsForAgent('a2')
-    expect(a2Events).toHaveLength(1)
-    expect(a2Events[0].agent_id).toBe('a2')
-  })
-
-  test('getEventsSince returns events after timestamp', async () => {
+  test('getEventsForSession returns events after a time', async () => {
     const { sessionId, rootAgentId } = await seedBasic()
     await insertHookEvent({
       agentId: rootAgentId,
@@ -805,7 +770,7 @@ describe('SqliteAdapter — events', () => {
       timestamp: 2000,
     })
 
-    const since = await store.getEventsSince(sessionId, 1500)
+    const { rows: since } = await store.getEventsForSession(sessionId, { since: 1500 })
     expect(since).toHaveLength(1)
     expect(since[0].timestamp).toBe(2000)
   })
@@ -852,61 +817,47 @@ describe('SqliteAdapter — event filtering', () => {
 
   test('filter by agentIds', async () => {
     await seedWithMixedEvents()
-    const filtered = await store.getEventsForSession('sess1', { agentIds: ['a1'] })
+    const { rows: filtered } = await store.getEventsForSession('sess1', { agentIds: ['a1'] })
     expect(filtered).toHaveLength(3)
     expect(filtered.every((e) => e.agent_id === 'a1')).toBe(true)
   })
 
   test('filter by multiple agentIds', async () => {
     await seedWithMixedEvents()
-    const filtered = await store.getEventsForSession('sess1', { agentIds: ['a1', 'a2'] })
+    const { rows: filtered } = await store.getEventsForSession('sess1', { agentIds: ['a1', 'a2'] })
     expect(filtered).toHaveLength(4)
   })
 
   test('filter by hookName', async () => {
     await seedWithMixedEvents()
-    const filtered = await store.getEventsForSession('sess1', { hookName: 'PreToolUse' })
+    const { rows: filtered } = await store.getEventsForSession('sess1', { hookName: 'PreToolUse' })
     expect(filtered).toHaveLength(1)
     expect(filtered[0].hook_name).toBe('PreToolUse')
   })
 
   test('filter by search (matches payload)', async () => {
     await seedWithMixedEvents()
-    const filtered = await store.getEventsForSession('sess1', { search: 'hello world' })
+    const { rows: filtered } = await store.getEventsForSession('sess1', { search: 'hello world' })
     expect(filtered).toHaveLength(1)
     expect(filtered[0].hook_name).toBe('UserPromptSubmit')
   })
 
   test('filter with limit', async () => {
     await seedWithMixedEvents()
-    const filtered = await store.getEventsForSession('sess1', { limit: 2 })
+    const { rows: filtered } = await store.getEventsForSession('sess1', { limit: 2 })
     expect(filtered).toHaveLength(2)
     expect(filtered[0].timestamp).toBe(1000)
     expect(filtered[1].timestamp).toBe(2000)
   })
 
-  test('filter with limit and offset', async () => {
-    await seedWithMixedEvents()
-    const filtered = await store.getEventsForSession('sess1', { limit: 2, offset: 1 })
-    expect(filtered).toHaveLength(2)
-    expect(filtered[0].timestamp).toBe(2000)
-    expect(filtered[1].timestamp).toBe(3000)
-  })
-
   test('combined filters: hookName + agentIds', async () => {
     await seedWithMixedEvents()
-    const filtered = await store.getEventsForSession('sess1', {
+    const { rows: filtered } = await store.getEventsForSession('sess1', {
       hookName: 'PreToolUse',
       agentIds: ['a1'],
     })
     expect(filtered).toHaveLength(1)
     expect(filtered[0].agent_id).toBe('a1')
-  })
-
-  test('offset without limit is ignored (no OFFSET without LIMIT)', async () => {
-    await seedWithMixedEvents()
-    const filtered = await store.getEventsForSession('sess1', { offset: 2 })
-    expect(filtered).toHaveLength(4)
   })
 })
 
@@ -1224,7 +1175,7 @@ describe('SqliteAdapter — deletion', () => {
     expect(sessions).toHaveLength(0)
     const agents = await store.getAgentsForSession('sess1')
     expect(agents).toHaveLength(0)
-    const events = await store.getEventsForSession('sess1')
+    const { rows: events } = await store.getEventsForSession('sess1')
     expect(events).toHaveLength(0)
     const projects = await store.getProjects()
     expect(projects).toHaveLength(1)
@@ -1255,9 +1206,9 @@ describe('SqliteAdapter — deletion', () => {
     expect(projects).toHaveLength(0)
     const sessions = await store.getSessionsForProject(projId)
     expect(sessions).toHaveLength(0)
-    const events1 = await store.getEventsForSession('sess1')
+    const { rows: events1 } = await store.getEventsForSession('sess1')
     expect(events1).toHaveLength(0)
-    const events2 = await store.getEventsForSession('sess2')
+    const { rows: events2 } = await store.getEventsForSession('sess2')
     expect(events2).toHaveLength(0)
     const agents1 = await store.getAgentsForSession('sess1')
     expect(agents1).toHaveLength(0)
@@ -1300,7 +1251,7 @@ describe('SqliteAdapter — deletion', () => {
     expect(sessions.map((s: { id: string }) => s.id)).toEqual(['keep'])
     const agents = await store.getAgentsForSession('keep')
     expect(agents).toHaveLength(1)
-    const events = await store.getEventsForSession('keep')
+    const { rows: events } = await store.getEventsForSession('keep')
     expect(events).toHaveLength(1)
   })
 
@@ -1367,7 +1318,7 @@ describe('SqliteAdapter — deletion', () => {
     const session = await store.getSessionById('sess1')
     expect(session).not.toBeNull()
     expect(session.slug).toBe('my-session')
-    const events = await store.getEventsForSession('sess1')
+    const { rows: events } = await store.getEventsForSession('sess1')
     expect(events).toHaveLength(0)
     const agents = await store.getAgentsForSession('sess1')
     expect(agents).toHaveLength(0)

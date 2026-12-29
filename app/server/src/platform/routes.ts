@@ -2,6 +2,7 @@
 
 import { Hono } from 'hono'
 import type { Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { apiError } from '../errors'
 import { config } from '../config'
@@ -36,10 +37,28 @@ function describe(platform: Platform, who: Principal) {
   }
 }
 
-/** Sign-in is the one /api route that takes a credential in its body. */
+/** A token or a code, and nothing else: anyone may send this one. */
+const LOGIN_BYTES = 4096
+const loginLimit = bodyLimit({
+  maxSize: LOGIN_BYTES,
+  onError: (c) => apiError(c, 413, `The body is over ${LOGIN_BYTES} bytes`),
+})
+
+/** The way in: the one /api route that takes a credential in its body, and proof. */
 export function loginRouter(platform: Platform) {
   const router = new Hono<AppEnv>()
-  router.post('/api/auth/login', async (c) => {
+
+  // Before it hands over a token, a hook on this machine asks whoever listens on
+  // the port to show that it is the server the token is for.
+  router.get('/api/auth/proof', (c) => {
+    const nonce = c.req.query('nonce') ?? ''
+    if (!/^[0-9a-f]{32,64}$/.test(nonce))
+      return apiError(c, 400, 'nonce must be 32 to 64 hex digits')
+    const proof = platform.control.proveToken(c.req.query('id') ?? '', nonce)
+    return proof ? c.json({ proof }) : apiError(c, 404, 'No such token')
+  })
+
+  router.post('/api/auth/login', loginLimit, async (c) => {
     // Without this another page could sign the browser in as somebody else.
     const origin = c.req.header('origin')
     if (origin && !sameOrigin(origin, c.req.header('host'), config)) {
@@ -68,6 +87,10 @@ export function loginRouter(platform: Platform) {
           code: 'BAD_CREDENTIAL',
         },
       )
+    }
+    if (who.tenantId !== null && control.getTenant(who.tenantId)?.status !== 'active') {
+      control.deleteWebSession(id)
+      return apiError(c, 403, 'This tenant is suspended', { code: 'SUSPENDED' })
     }
     if (!can(who.role, 'read')) {
       control.deleteWebSession(id)
@@ -125,9 +148,13 @@ export function adminRouter(platform: Platform) {
     deleteCookie(c, SESSION_COOKIE, { path: '/', secure: secureCookie(c) })
     return c.json({ ok: true })
   })
-  router.post('/auth/code', (c) =>
-    c.json({ code: platform.issueLoginCode(c.get('principal').tokenId) }),
-  )
+  router.post('/auth/code', (c) => {
+    // Else a stolen browser session could renew itself for as long as it liked.
+    if (c.get('viaCookie')) {
+      return apiError(c, 403, 'Only a token can ask for a sign-in code', { code: 'TOKEN_NEEDED' })
+    }
+    return c.json({ code: platform.issueLoginCode(c.get('principal').tokenId) })
+  })
 
   // --- one tenant, by its own admin or an operator ----------------------------
   router.get('/tenant', (c) => {
@@ -174,7 +201,7 @@ export function adminRouter(platform: Platform) {
   })
   router.get('/tenant/audit', (c) => {
     const { limit, before } = page(c)
-    return c.json(control.listAudit(c.get('tenant').id, limit, before))
+    return c.json(control.listAudit(c.get('tenant'), limit, before))
   })
 
   // --- all tenants, operators only --------------------------------------------
@@ -184,7 +211,7 @@ export function adminRouter(platform: Platform) {
     const body = await bodyOf(c)
     try {
       const settings = parseSettingsPatch(body.settings ?? {}, true)
-      const tenant = control.createTenant({
+      const tenant = platform.createTenant({
         id: optionalText(body.id) ?? '',
         name: optionalText(body.name),
         settings,
@@ -225,10 +252,9 @@ export function adminRouter(platform: Platform) {
     if (c.req.query('confirm') !== id) {
       return apiError(c, 400, 'Repeat the tenant id in ?confirm= to delete it')
     }
+    const movedTo = platform.deleteTenant(id)
     dropClients((client) => client.tenantId === id)
-    // Access goes first: from here on nobody can open the store again.
-    control.deleteTenant(id)
-    return c.json({ ok: true, movedTo: stores.retire(id) })
+    return c.json({ ok: true, movedTo })
   })
   router.get('/platform/audit', (c) => {
     const { limit, before } = page(c)

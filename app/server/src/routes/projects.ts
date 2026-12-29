@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { EventStore } from '../storage/types'
 import type { Project } from '../types'
 import { apiError } from '../errors'
+import { MAX_NAME_CHARS } from '../limits'
 
 type Env = {
   Variables: {
@@ -41,11 +42,11 @@ router.post('/projects', async (c) => {
     return apiError(c, 400, 'Invalid JSON body')
   }
 
-  const name = typeof body.name === 'string' ? body.name.trim() : ''
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, MAX_NAME_CHARS) : ''
   if (!name) return apiError(c, 400, 'name must not be empty')
 
   const providedSlug = typeof body.slug === 'string' ? body.slug.trim() : ''
-  const slug = providedSlug || slugify(name)
+  const slug = (providedSlug || slugify(name)).slice(0, MAX_NAME_CHARS)
   if (!slug) return apiError(c, 400, 'could not derive a valid slug from name')
   if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) {
     return apiError(c, 400, 'slug must be kebab-case (a-z, 0-9, hyphens)')
@@ -106,7 +107,7 @@ router.patch('/projects/:id', async (c) => {
     const data = (await c.req.json()) as Record<string, unknown>
 
     if (data.name && typeof data.name === 'string') {
-      const trimmed = data.name.trim()
+      const trimmed = data.name.trim().slice(0, MAX_NAME_CHARS)
       if (!trimmed) return apiError(c, 400, 'name must not be empty')
       await store.updateProjectName(projectId, trimmed)
       broadcastToAll({ type: 'project_update', data: { id: projectId, name: trimmed } })

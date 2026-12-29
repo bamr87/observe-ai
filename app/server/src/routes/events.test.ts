@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach } from 'vitest'
+import { describe, test, expect, beforeEach, vi } from 'vitest'
 import { Hono } from 'hono'
 import { SqliteAdapter } from '../storage/sqlite-adapter'
 import type { EventStore } from '../storage/types'
@@ -98,7 +98,7 @@ describe('POST /api/events — happy path', () => {
     const agent = await store.getAgentById('sess-1')
     expect(agent.agent_class).toBe('claude-code')
 
-    const events = await store.getEventsForSession('sess-1')
+    const { rows: events } = await store.getEventsForSession('sess-1')
     expect(events).toHaveLength(1)
     expect(events[0].hook_name).toBe('PreToolUse')
     expect(events[0].timestamp).toBe(1000)
@@ -350,6 +350,18 @@ describe('POST /api/events — callbacks (`requests` array)', () => {
   })
 })
 
+test('storing an event does not count the events that are there', async () => {
+  const counts = vi.spyOn(store, 'getSessionById')
+  await postEvent({
+    agentClass: 'claude-code',
+    sessionId: 'sess-1',
+    agentId: 'sess-1',
+    hookName: 'Stop',
+    payload: {},
+  })
+  expect(counts).not.toHaveBeenCalled()
+})
+
 describe('POST /api/events — dedup', () => {
   const baseEnv = {
     agentClass: 'claude-code',
@@ -374,7 +386,7 @@ describe('POST /api/events — dedup', () => {
     expect(bBody.deduplicated).toBe(true)
     expect(bBody.id).toBe(aBody.id)
 
-    const events = await store.getEventsForSession('sess-dedup')
+    const { rows: events } = await store.getEventsForSession('sess-dedup')
     expect(events).toHaveLength(1)
   })
 
@@ -399,7 +411,7 @@ describe('POST /api/events — dedup', () => {
     const bBody = (await b.json()) as { id: number; deduplicated?: boolean }
     expect(bBody.deduplicated).toBeUndefined()
     expect(bBody.id).not.toBe(aBody.id)
-    const events = await store.getEventsForSession('sess-dedup')
+    const { rows: events } = await store.getEventsForSession('sess-dedup')
     expect(events).toHaveLength(2)
   })
 
@@ -444,7 +456,7 @@ describe('POST /api/events — dedup', () => {
     expect(aBody.id).toBe(bBody.id)
     // Exactly one of the two should be marked deduplicated.
     expect(Boolean(aBody.deduplicated) !== Boolean(bBody.deduplicated)).toBe(true)
-    const events = await store.getEventsForSession('sess-dedup')
+    const { rows: events } = await store.getEventsForSession('sess-dedup')
     expect(events).toHaveLength(1)
   })
 })
@@ -476,14 +488,14 @@ describe('POST /api/events — background poll ticks', () => {
     const lane = await store.getAgentById('sess-1:background')
     expect(lane).not.toBeNull()
 
-    const events = await store.getEventsForSession('sess-1')
+    const { rows: events } = await store.getEventsForSession('sess-1')
     expect(events).toHaveLength(3)
     for (const e of events) expect(e.agent_id).toBe('sess-1:background')
   })
 
   test('preserves the original agent_id inside the stored payload', async () => {
     await postEvent(tick('af0cb6cac2ed003b3', 1000))
-    const events = await store.getEventsForSession('sess-1')
+    const { rows: events } = await store.getEventsForSession('sess-1')
     const payload = JSON.parse(events[0].payload)
     expect(payload.agent_id).toBeUndefined() // not present on this fixture
     expect(events[0].agent_id).toBe('sess-1:background')
@@ -496,7 +508,7 @@ describe('POST /api/events — background poll ticks', () => {
     expect(agent).not.toBeNull()
     expect(await store.getAgentById('sess-1:background')).toBeNull()
 
-    const events = await store.getEventsForSession('sess-1')
+    const { rows: events } = await store.getEventsForSession('sess-1')
     expect(events[0].agent_id).toBe('a356a5359c2963201')
   })
 
@@ -513,7 +525,7 @@ describe('POST /api/events — background poll ticks', () => {
     await postEvent(tick('a356a5359c2963201', 5000))
 
     expect(await store.getAgentById('sess-1:background')).toBeNull()
-    const events = await store.getEventsForSession('sess-1')
+    const { rows: events } = await store.getEventsForSession('sess-1')
     expect(events).toHaveLength(2)
     for (const e of events) expect(e.agent_id).toBe('a356a5359c2963201')
   })

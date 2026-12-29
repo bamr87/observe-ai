@@ -38,15 +38,6 @@ describe('codex.getSessionInfo', () => {
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('cannot read transcript'))
   })
 
-  it('accepts the snake_case transcript_path alias', () => {
-    const { path, dir } = writeTranscript([
-      { payload: { git: { branch: 'feat/x', repository_url: 'git@ex:r.git' } } },
-    ])
-    const result = getSessionInfo({ transcript_path: path }, { log: makeLog() })
-    expect(result.git.branch).toBe('feat/x')
-    rmSync(dir, { recursive: true, force: true })
-  })
-
   it('extracts git info from session_meta payload', () => {
     const { path, dir } = writeTranscript([
       {
