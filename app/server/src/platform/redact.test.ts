@@ -148,3 +148,27 @@ describe('metadata mode', () => {
     expect(applyContentMode(envelope, 'full').envelope).toBe(envelope)
   })
 })
+
+test('a batch keeps the names of its calls and not a second copy of their output', () => {
+  const calls = [
+    {
+      tool_name: 'Read',
+      tool_use_id: 't1',
+      status: 'success',
+      tool_response: { file: 'x'.repeat(9000) },
+    },
+  ]
+  const batch = {
+    hookName: 'PostToolBatch',
+    payload: { tool_uses: calls },
+  } as unknown as EventEnvelope
+  const slim = applyContentMode(batch, 'redacted').envelope.payload as any
+  expect(slim.tool_uses[0]).toMatchObject({
+    tool_name: 'Read',
+    tool_use_id: 't1',
+    status: 'success',
+  })
+  expect(slim.tool_uses[0].tool_response).toEqual({ withheld: true, chars: 9011 })
+  const single = { ...batch, hookName: 'PostToolUse' }
+  expect(applyContentMode(single, 'redacted').envelope.payload).toEqual({ tool_uses: calls })
+})

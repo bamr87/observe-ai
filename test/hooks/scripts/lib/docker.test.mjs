@@ -4,6 +4,7 @@ import {
   buildPortMapping,
   buildTranscriptMounts,
   buildDataMount,
+  ensureImage,
 } from '../../../../hooks/scripts/lib/docker.mjs'
 
 describe('buildPortMapping (issue #22)', () => {
@@ -127,5 +128,18 @@ describe('buildDataMount (issue #20)', () => {
     expect(buildDataMount('/home/me/.observe-ai/data', false)).toBe(
       '/home/me/.observe-ai/data:/data',
     )
+  })
+})
+
+describe('ensureImage', () => {
+  const log = { info() {}, warn() {}, error() {} }
+  const docker =
+    (answers) =>
+    async (_cmd, [verb]) => ({ ok: answers[verb], stderr: '' })
+
+  it('starts from the local copy when the registry is out of reach', async () => {
+    const config = { dockerImage: 'img' }
+    expect(await ensureImage(config, log, docker({ pull: false, image: true }))).toBe(true)
+    expect(await ensureImage(config, log, docker({ pull: false, image: false }))).toBe(false)
   })
 })

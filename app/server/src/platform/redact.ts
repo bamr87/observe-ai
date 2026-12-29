@@ -160,6 +160,30 @@ function metadataOnly(payload: Record<string, unknown>): Record<string, unknown>
 }
 
 /**
+ * A PostToolBatch repeats, in full, tool calls that each arrived as their own
+ * PostToolUse a moment earlier. Keep what names them and drop the second copy:
+ * on a busy install those copies were 40% of the database.
+ */
+function withoutRepeats(payload: Record<string, unknown>): Record<string, unknown> {
+  const slim = (calls: unknown) =>
+    Array.isArray(calls)
+      ? calls.map((call) =>
+          call && typeof call === 'object'
+            ? Object.fromEntries(
+                Object.entries(call).map(([k, v]) => [
+                  k,
+                  v && typeof v === 'object' ? withheld(v) : v,
+                ]),
+              )
+            : call,
+        )
+      : calls
+  const out = { ...payload }
+  for (const key of ['tool_uses', 'tool_calls']) if (key in out) out[key] = slim(out[key])
+  return out
+}
+
+/**
  * Apply a tenant's content mode to an event. Ids and flags are never touched:
  * they are what ties the event to its session.
  */
@@ -171,7 +195,12 @@ export function applyContentMode(
   let redactions = 0
   const hit = () => void redactions++
 
-  const payload = mode === 'metadata' ? metadataOnly(envelope.payload) : envelope.payload
+  const payload =
+    mode === 'metadata'
+      ? metadataOnly(envelope.payload)
+      : envelope.hookName === 'PostToolBatch'
+        ? withoutRepeats(envelope.payload)
+        : envelope.payload
   let meta = envelope._meta
   if (mode === 'metadata' && meta) {
     // Agent names and descriptions are written from the prompt.

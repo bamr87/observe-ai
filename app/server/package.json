@@ -14,17 +14,17 @@
   "devDependencies": {
     "@types/better-sqlite3": "*",
     "@types/node": "*",
-    "tsx": "*",
     "typescript": "*",
     "vitest": "*",
     "@types/ws": "*"
   },
   "dependencies": {
     "@hono/node-server": "*",
+    "@prometheus-io/client": "*",
     "better-sqlite3": "*",
     "hono": "*",
-    "@prometheus-io/client": "*",
     "re2js": "*",
+    "tsx": "*",
     "ws": "*"
   }
 }

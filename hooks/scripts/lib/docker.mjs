@@ -129,6 +129,27 @@ export async function adminRunArgs(config, argv, mounts = []) {
 }
 
 /**
+ * Fetch the image. A machine without a network, or an image built here and
+ * never pushed, starts from the copy it already has.
+ */
+export async function ensureImage(config, log, exec = run) {
+  if (config.testSkipPull) {
+    log.info('OBSERVE_AI_TEST_SKIP_PULL=1 — skipping docker pull (test harness)')
+    return true
+  }
+  log.info(`Pulling ${config.dockerImage}...`)
+  const pulled = await exec('docker', ['pull', config.dockerImage])
+  if (pulled.ok) return true
+  const local = await exec('docker', ['image', 'inspect', config.dockerImage])
+  if (local.ok) {
+    log.warn(`Could not pull ${config.dockerImage}; using the copy on this machine.`)
+    return true
+  }
+  log.error(`Failed to pull image: ${pulled.stderr}`)
+  return false
+}
+
+/**
  * Build the `-p` value for `docker run`. Prefixes the host interface so the
  * published port binds to loopback by default rather than 0.0.0.0, keeping
  * the unauthenticated dashboard/WebSocket off other interfaces (GitHub
@@ -199,6 +220,11 @@ export async function startServer(config, log = console) {
     return null
   }
 
+  // Asked for before an old container is removed, so an upgrade that cannot
+  // fetch its image leaves the working one in place.
+  let ready
+  const imageReady = () => (ready ??= ensureImage(config, log))
+
   // Check if something is already running on the target port
   const healthResult = await getJson(`${config.apiBaseUrl}/health`)
   if (healthResult.status === 200 && healthResult.body?.ok) {
@@ -210,6 +236,7 @@ export async function startServer(config, log = console) {
       log.warn(
         `Server version mismatch: running ${healthResult.body.version}, expected ${config.expectedVersion}. Restarting...`,
       )
+      if (!(await imageReady())) return null
       await safeRemoveContainer(config, log)
     } else {
       const port = new URL(config.apiBaseUrl).port || '4990'
@@ -251,23 +278,14 @@ export async function startServer(config, log = console) {
     } else {
       // Stopped container with wrong version — remove for upgrade
       log.info(`Upgrading container from v${state.labelVersion} to v${config.expectedVersion}...`)
+      if (!(await imageReady())) return null
       await safeRemoveContainer(config, log)
     }
   }
 
-  // -- Fresh start: pull + run ------------------------------------
+  // -- Fresh start ------------------------------------
 
-  // Pull image (skipped in test harness when OBSERVE_AI_TEST_SKIP_PULL=1)
-  if (!config.testSkipPull) {
-    log.info('Pulling image and starting container...')
-    const pullResult = await run('docker', ['pull', config.dockerImage])
-    if (!pullResult.ok) {
-      log.error(`Failed to pull image: ${pullResult.stderr}`)
-      return null
-    }
-  } else {
-    log.info('OBSERVE_AI_TEST_SKIP_PULL=1 — skipping docker pull (test harness)')
-  }
+  if (!(await imageReady())) return null
 
   // Build docker run args from centralized server env
   const serverEnv = getServerEnv(config)
