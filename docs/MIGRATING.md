@@ -28,4 +28,6 @@ With both plugins installed, every event goes to both. When you are ready, remov
 | No sign-in | A token on every request. `open` signs you in |
 | Events kept for ever, as sent | Kept for 90 days with credentials masked. Both can be changed under **Settings → Access** |
 
-A program that calls the API needs a token and otherwise keeps working: the routes and answers are the same. Give it `viewer` to read or `ingest` to send.
+A program that calls the API needs a token: `viewer` to read, `ingest` to send. The routes are the same, and so are the answers, with one exception. `GET /api/sessions/:id/events` gives at most 2,000 events. While there may be more, the answer has an `X-Next-Cursor` header: ask again with its value as `?cursor=`, until the header is gone. A page can be short, or empty, and still not be the last. `?offset=` is refused.
+
+Ids, hook names and names of agent classes are limited to 200 characters and one line, and a filter to 20 patterns.

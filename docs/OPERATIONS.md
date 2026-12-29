@@ -65,6 +65,17 @@ oai token create --tenant acme --role ingest --name "build server"
 | `viewer` | Read |
 | `ingest` | Send events, and nothing else |
 
+Each tenant has limits, which an operator sets under **Settings → Tenants → Limits**. 0 is no limit.
+
+| Limit | Default |
+| --- | --- |
+| Events a minute | 6,000 |
+| Bytes a minute | 256 MB |
+| Storage | 10 GB. When it is full, nothing more is stored until something is deleted |
+| Changes a minute, such as renames and deletes | 300, for every tenant |
+
+A tenant that deletes all its data gets a backup first, which its storage limit does not count. It keeps one, so plan the disk for twice the limit.
+
 A token is shown once. Suspending a tenant stops its tokens at once and keeps its data. Deleting one moves its data to `/data/deleted`; remove it there when you are sure.
 
 ## Connect a machine
@@ -128,7 +139,8 @@ Set `OBSERVE_AI_IMAGE` to a published version to skip the build. Versions of the
 
 - One server process per data directory. SQLite has one writer, so this scales by a bigger machine and by separate installations, not by replicas.
 - The server keeps 64 tenants' databases open at once and opens others on demand.
-- `node stack/smoke.mjs` proves function, not load. No load test has been run yet.
+- Measured in December 2026 on one desktop (Ryzen 9, NVMe disk) with one tenant of 500,000 events, 1.1 GB: about 1,900 events of 1 KB stored each second, session lists in 15 to 80 ms, a page of 2,000 events in 10 ms. `node stack/smoke.mjs` proves function, not load, and nobody has measured many tenants at once.
+- A session's events come in pages of at most 2,000, or about 4 MB. The dashboard loads all of them, so a very long session takes the browser's memory.
 
 ## Use it as a submodule
 

@@ -35,7 +35,9 @@ Read by `app/server/src/config.ts`. The CLI sets them when it starts the server 
 | `OBSERVE_AI_PUBLIC_URL` | *(unset)* | The address people open, such as `https://observe.example.com`. The server then answers to that host name; `https` also turns on Secure cookies and HSTS. |
 | `OBSERVE_AI_ALLOWED_HOSTS` | *(unset)* | More host names to answer to, comma-separated. Loopback, IP addresses and the public URL's host always work. |
 | `OBSERVE_AI_TRUST_PROXY` | *(unset)* | `1` believes `X-Forwarded-For` and `X-Forwarded-Proto`. Only behind your own proxy. |
-| `OBSERVE_AI_MAX_BODY_BYTES` | `10485760` | Largest request body. |
+| `OBSERVE_AI_MAX_BODY_BYTES` | `10485760` | Largest event. Every other request may have 1 MB, and sign-in 4 KB. |
+| `OBSERVE_AI_MAX_CONNECTIONS` | `2048` | Connections open at once, live streams included. |
+| `OBSERVE_AI_MAX_STREAMS_PER_TENANT` | `200` | Live streams one tenant may have open. Each open dashboard tab is one. |
 | `OBSERVE_AI_MAX_OPEN_STORES` | `64` | Tenant databases held open at once. |
 | `OBSERVE_AI_OFFLINE` | *(unset)* | `1` never fetches anything from the internet. Costs then use the cached price list. |
 | `OBSERVE_AI_CLIENT_DIST_PATH` | derived | Path to the built React client (`app/client/dist`). Empty in dev runtime (Vite serves the client). |
@@ -45,7 +47,7 @@ Read by `app/server/src/config.ts`. The CLI sets them when it starts the server 
 
 ## Transcript stats
 
-Reads the agents' own transcripts to show token use, models and cost estimates per prompt and per agent. Prices come from `models.dev` and are cached for a day in `<data dir>/models-dev.json`. A tenant also needs its transcript setting, which only an operator can turn on: a directory of transcripts can hold more than one tenant's work. The local tenant has it.
+Reads the agents' own transcripts to show token use, models and cost estimates per prompt and per agent. Prices come from `models.dev` and are cached for a day in `<data dir>/models-dev.json`. A tenant also needs its transcript setting. Only an operator can turn it on, and for one tenant only: the server has one set of transcript directories, and whoever may read them can read all of them. The local tenant has it.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

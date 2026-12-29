@@ -7,6 +7,7 @@ The first version of the fork. It starts from Agents Observe v0.9.12 and keeps i
 ### Breaking Changes
 
 - Every request needs a token. A local install makes its own; `/observe` opens the dashboard signed in.
+- A session's events come in pages of at most 2,000. [docs/MIGRATING.md](docs/MIGRATING.md) shows how to read on. `?offset=` is gone.
 - Names, paths and the port changed: `OBSERVE_AI_*`, `~/.observe-ai` and 4990. Old names are not read. Both products can run side by side.
 - Events are kept for 90 days, and values shaped like credentials are masked before they are stored. Each tenant can change both.
 
@@ -14,7 +15,9 @@ The first version of the fork. It starts from Agents Observe v0.9.12 and keeps i
 
 - Tenants, each with a database of its own, and six roles from send-only to operator.
 - An admin command line and dashboard pages for tenants, tokens, limits, retention and what is stored.
-- An audit log of sign-ins and administrative actions, and Prometheus metrics.
+- An audit log of sign-ins and administrative actions, kept for 400 days, and Prometheus metrics.
+- Limits for each tenant on events, bytes and changes a minute, storage and open streams, all on by default.
+- A hook makes the server on a local port prove that it knows the token before it sends anything.
 - `stack/`: OpenTelemetry Collector, Prometheus, Grafana, Elasticsearch, Logstash, Kibana, Filebeat and Phoenix in one compose file, each behind a password.
 - `collectors/`: session summaries by a local model, and Grok Bot activity.
 - Import from an Agents Observe database, and online backup.
@@ -23,6 +26,9 @@ The first version of the fork. It starts from Agents Observe v0.9.12 and keeps i
 
 - Codex cached input is no longer counted twice (Paul-Louis NECH, from upstream pull request 30).
 - Reading a session's events no longer changes when the session ended.
+- Storing an event takes the same time in a long session as in a new one. It used to count the session's events three times.
+- Deleting a large session no longer stops the server while it lasts.
+- Session and project names are shown as text in the constellation's tooltip, not as HTML.
 - An upgrade that cannot fetch its image leaves the running server in place, and a machine without a network starts from the image it has.
 - A tool batch no longer stores the output of its calls a second time.
 
