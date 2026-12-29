@@ -1,26 +1,25 @@
 #!/usr/bin/env bash
 # Rewrite upstream names (simple10/agents-observe) to this fork's names.
 #
-#   scripts/rebrand.sh                 rewrite every tracked file
-#   scripts/rebrand.sh path [path…]    rewrite only these
+#   scripts/rebrand.sh path [path…]
 #
-# Idempotent. Run it again after bringing a change over from upstream
-# (docs/UPSTREAM.md). Files that must keep upstream's names are listed in KEEP.
+# For files brought over from upstream (docs/UPSTREAM.md). Name them: other files
+# mention Agents Observe because they mean it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 KEEP='^(LICENSE|NOTICE|CHANGELOG\.md|docs/UPSTREAM\.md|docs/adr/|docs/MIGRATING\.md|scripts/rebrand\.sh|docs/assets/)'
 
-if [ "$#" -gt 0 ]; then
-  files=$(git ls-files -- "$@")
-else
-  files=$(git ls-files)
+if [ "$#" -eq 0 ]; then
+  echo "usage: scripts/rebrand.sh path [path…]" >&2
+  exit 2
 fi
+files=$(git ls-files -- "$@")
 files=$(printf '%s\n' "$files" | grep -Ev "$KEEP" || true)
 [ -n "$files" ] || exit 0
 
 printf '%s\n' "$files" | while IFS= read -r f; do
-  [ -f "$f" ] && grep -Iq . "$f" || continue
+  if [ ! -f "$f" ] || ! grep -Iq . "$f"; then continue; fi
   sed -i \
     -e 's#ghcr\.io/simple10/agents-observe#ghcr.io/bash-365/observe-ai#g' \
     -e 's#github\.com/simple10/agents-observe/issues#github.com/simple10/agents-observe@@KEEP@@/issues#g' \

@@ -135,7 +135,7 @@ docker run -d \
 echo ""
 echo "Waiting for automated checks to complete..."
 while true; do
-  if docker logs "$CONTAINER_NAME" 2>&1 | grep -q '\[CHECKS_DONE\]'; then
+  if grep -q '\[CHECKS_DONE\]' <<<"$(docker logs "$CONTAINER_NAME" 2>&1)"; then
     break
   fi
   # If container exited (checks failed), break
@@ -151,7 +151,7 @@ docker logs "$CONTAINER_NAME" 2>&1
 
 # Get the automated check result
 FINAL_LINE="$(docker logs "$CONTAINER_NAME" 2>&1 | grep '=== final status:' | tail -1)"
-if echo "$FINAL_LINE" | grep -q 'PASS'; then
+if [[ "$FINAL_LINE" == *PASS* ]]; then
   AUTO_EXIT=0
 else
   AUTO_EXIT=1
