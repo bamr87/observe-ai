@@ -55,6 +55,21 @@ describe('ConstellationView', () => {
     expect(screen.getByText('Deep Space')).toBeTruthy() // palette control
   })
 
+  it('shows names in the tooltip as text, whatever they contain', () => {
+    const name = '<meta http-equiv="refresh" content="0;url=//evil.example">'
+    mockWindowed = { data: [session('s1', { slug: name, projectName: name })], isLoading: false }
+    const { container } = renderWithProviders(<ConstellationView {...props} />)
+    const star = [...container.querySelectorAll('g')].filter((g) => {
+      fireEvent.mouseEnter(g)
+      fireEvent.mouseMove(g)
+      return container.querySelector('.cst-tt-slug')
+    })
+    expect(star.length).toBeGreaterThan(0)
+    expect(container.querySelector('.cst-tt-slug')?.textContent).toBe(name)
+    expect(container.querySelector('.cst-tt-row b')?.textContent).toBe(name)
+    expect(container.querySelector('meta')).toBeNull()
+  })
+
   it('shows an empty state when there are no sessions in the window', () => {
     mockWindowed = { data: [], isLoading: false }
     renderWithProviders(<ConstellationView {...props} />)

@@ -427,11 +427,22 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
     t.style.opacity = '1'
     t.style.left = `${e.clientX}px`
     t.style.top = `${e.clientY + 16}px`
-    t.innerHTML =
-      `<div class="cst-tt-slug">${m.slug}</div>` +
-      `<div class="cst-tt-row"><span>project</span><b>${m.projectName}</b></div>` +
-      `<div class="cst-tt-row"><span>subagents</span><b>${m.orbitDots}</b></div>` +
-      (flagged ? `<div class="cst-tt-attn">● needs attention</div>` : '')
+    // Built as elements: names come from whoever sent the events, and as HTML they
+    // could put a page of their own in front of an operator.
+    const el = (tag: string, className: string, ...content: (string | Node)[]) => {
+      const node = document.createElement(tag)
+      if (className) node.className = className
+      node.append(...content)
+      return node
+    }
+    const row = (label: string, value: string) =>
+      el('div', 'cst-tt-row', el('span', '', label), el('b', '', value))
+    t.replaceChildren(
+      el('div', 'cst-tt-slug', m.slug),
+      row('project', m.projectName),
+      row('subagents', String(m.orbitDots)),
+      ...(flagged ? [el('div', 'cst-tt-attn', '● needs attention')] : []),
+    )
   }
   const hideTooltip = () => {
     if (tooltipRef.current) tooltipRef.current.style.opacity = '0'
