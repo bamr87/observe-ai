@@ -4,9 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  schedule:
-    # Dependencies float, so a week without commits can still break the build.
-    - cron: '23 6 * * 1'
   workflow_dispatch:
 
 permissions:
