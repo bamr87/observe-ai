@@ -118,7 +118,7 @@ docker compose cp observe-ai:/data/backups ./backups
 
 This is safe while the server runs. To restore, stop the server and put `control.db` and `tenants/` from the backup into the data volume. Tokens are part of the backup, as hashes.
 
-The stores have their own volumes. They hold telemetry with an end date: metrics 90 days or 2 GB, logs 14 to 90 days by kind, traces 90 days.
+The stores have their own volumes. They hold telemetry with an end date: metrics 90 days or 2 GB (`METRICS_RETENTION`, `METRICS_MAX_SIZE`), logs 14 to 90 days by kind (`LOGS_RETENTION`), traces 90 days (`TRACES_RETENTION_DAYS`).
 
 ## Upgrade
 
@@ -158,6 +158,7 @@ These settings take what is yours from outside the checkout:
 | --- | --- |
 | `SCRAPE_CONFIG_DIR` | A folder of Prometheus scrape jobs: each `*.yml` holds a `scrape_configs:` list. The job names `observe-ai`, `agents` and `node` are taken |
 | `GRAFANA_DASHBOARDS_DIR` | A folder of Grafana dashboards. They use the data sources `observe-metrics` and `observe-logs` |
+| `LOGS_RETENTION` | Days to keep a kind of log, such as `claude=30 journal=7`. The kinds are `actions`, `app`, `claude`, `container`, `journal` and `triage` |
 | `LABEL_PREFIX` | The prefix of the container labels that you already use |
 | `OBSERVE_AI_PORT`, `OTLP_HTTP_PORT`, `GRAFANA_PORT`, `KIBANA_PORT`, `PHOENIX_PORT` | The ports, when other programs already know an address |
 

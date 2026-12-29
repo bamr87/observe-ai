@@ -172,11 +172,12 @@ services:
     restart: 'no'
     image: elasticsearch:${ELASTIC_VERSION:-9.5.3}
     entrypoint: [bash, /stack/setup/logs.sh]
-    environment: &logs-secrets
+    environment:
       ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?run ./init.sh first}
       KIBANA_PASSWORD: ${KIBANA_PASSWORD:?run ./init.sh first}
       LOGS_WRITER_PASSWORD: ${LOGS_WRITER_PASSWORD:?run ./init.sh first}
       LOGS_READER_PASSWORD: ${LOGS_READER_PASSWORD:?run ./init.sh first}
+      LOGS_RETENTION: ${LOGS_RETENTION:-}
     volumes: ['.:/stack:ro']
     depends_on: { elasticsearch: { condition: service_healthy } }
     profiles: [logs]
@@ -235,7 +236,7 @@ services:
     restart: 'no'
     image: elasticsearch:${ELASTIC_VERSION:-9.5.3}
     entrypoint: [bash, /stack/setup/kibana.sh]
-    environment: *logs-secrets
+    environment: { ELASTIC_PASSWORD: '${ELASTIC_PASSWORD:?run ./init.sh first}' }
     volumes: ['.:/stack:ro']
     depends_on: { kibana: { condition: service_healthy } }
     profiles: [logs]

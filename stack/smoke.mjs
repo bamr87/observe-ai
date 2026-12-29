@@ -39,6 +39,7 @@ if (!running) {
   // What an installation adds from outside the checkout.
   own.SCRAPE_CONFIG_DIR = join(dir, 'scrape')
   own.GRAFANA_DASHBOARDS_DIR = join(dir, 'boards')
+  own.LOGS_RETENTION = 'journal=3 app=45'
   mkdirSync(own.SCRAPE_CONFIG_DIR)
   mkdirSync(own.GRAFANA_DASHBOARDS_DIR)
   writeFileSync(
@@ -299,6 +300,12 @@ async function logs() {
     policy.text.includes('"policy":"observe.claude-logs"'),
     policy.text,
   )
+  if (!running) {
+    const kept = await call('ELASTICSEARCH', '/_ilm/policy/observe.journal-logs', {
+      headers: basic('elastic', env.ELASTIC_PASSWORD),
+    })
+    check('elasticsearch: LOGS_RETENTION sets the days', kept.text.includes('"3d"'), kept.text)
+  }
   check('elasticsearch: no password, no answer', (await call('ELASTICSEARCH', '/')).status === 401)
   const write = await call('ELASTICSEARCH', '/logs-observe.x-acme/_doc', {
     ...reader,
