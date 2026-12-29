@@ -1,0 +1,14 @@
+groups:
+  - name: observe-ai
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 5m
+        annotations: { summary: '{{ $labels.job }} does not answer Prometheus' }
+      - alert: EventsRefused
+        expr: sum by (tenant, reason) (increase(observe_ai_events_rejected_total[15m])) > 0
+        for: 5m
+        annotations: { summary: 'Events of {{ $labels.tenant }} are refused: {{ $labels.reason }}' }
+      - alert: BadCredentials
+        expr: sum(increase(observe_ai_auth_failures_total[15m])) > 50
+        annotations: { summary: 'Many requests arrive with a bad credential' }

@@ -1,0 +1,295 @@
+# Observe AI and the stores behind it.
+#
+#   ./init.sh [metrics] [logs] [traces] [containers] [node] [digest]
+#   docker compose up -d
+#
+# init.sh writes .env: which parts run, and a password for each of them. The
+# dashboard always runs. Every published port is on loopback, and nothing here
+# answers without a credential. Prometheus and Elasticsearch are reached through
+# Grafana and Kibana; compose.expose.yml publishes them for other tools.
+name: ${OBSERVE_AI_PROJECT:-observe-ai}
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: ['no-new-privileges:true']
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: '3' }
+
+x-app: &app
+  <<: *service
+  image: ${OBSERVE_AI_IMAGE:-ghcr.io/bash-365/observe-ai:latest}
+  build: ..
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+
+services:
+  observe-ai:
+    <<: *app
+    ports: ['${OBSERVE_AI_BIND:-127.0.0.1}:${OBSERVE_AI_PORT:-4990}:4990']
+    environment:
+      OBSERVE_AI_PUBLIC_URL: ${OBSERVE_AI_PUBLIC_URL:-}
+      OBSERVE_AI_ALLOWED_HOSTS: observe-ai,${OBSERVE_AI_ALLOWED_HOSTS:-}
+      OBSERVE_AI_TRUST_PROXY: ${OBSERVE_AI_TRUST_PROXY:-}
+      OBSERVE_AI_OFFLINE: ${OBSERVE_AI_OFFLINE:-}
+      OBSERVE_AI_TRANSCRIPT_STATS: '0'
+      OBSERVE_AI_LOG_LEVEL: ${OBSERVE_AI_LOG_LEVEL:-info}
+    volumes: ['observe-data:/data']
+    mem_limit: ${OBSERVE_AI_MEMORY:-1g}
+
+  # Makes the tokens the other services sign in to the dashboard with, once.
+  tokens:
+    <<: *app
+    restart: 'no'
+    network_mode: none
+    depends_on: { observe-ai: { condition: service_healthy } }
+    command: [sh, /setup/tokens.sh]
+    environment: { DIGEST_TENANT: '${DIGEST_TENANT:-}' }
+    volumes:
+      - observe-data:/data
+      - tokens:/tokens
+      - ./setup:/setup:ro
+    profiles: [metrics, digest]
+
+  # ── Telemetry in ──────────────────────────────────────────────────────────
+  # The one address agents export OTLP to. It asks for OTLP_TOKEN.
+  otel-collector:
+    <<: *service
+    image: otel/opentelemetry-collector-contrib:${OTEL_COLLECTOR_VERSION:-0.163.1}
+    command: ['--config=/etc/otelcol/config.yaml']
+    ports: ['${OBSERVE_AI_BIND:-127.0.0.1}:${OTLP_HTTP_PORT:-4991}:4318']
+    environment:
+      OTLP_TOKEN: ${OTLP_TOKEN:?run ./init.sh first}
+      PHOENIX_ADMIN_SECRET: ${PHOENIX_ADMIN_SECRET:?run ./init.sh first}
+      LOGS_EXPORTER: ${LOGS_EXPORTER:-nop}
+      TRACES_EXPORTER: ${TRACES_EXPORTER:-nop}
+    volumes: ['./collector/config.yaml:/etc/otelcol/config.yaml:ro']
+    mem_limit: 400m
+    profiles: [metrics, logs, traces]
+
+  # ── Metrics ───────────────────────────────────────────────────────────────
+  prometheus:
+    <<: *service
+    image: prom/prometheus:${PROMETHEUS_VERSION:-v3.13.4}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${METRICS_RETENTION:-90d}
+      - --storage.tsdb.retention.size=${METRICS_MAX_SIZE:-2GB}
+      # A session's first sample is already above zero, so a plain increase()
+      # loses all of a short session. The first feature adds the missing zero;
+      # the second gives the dashboards `anchored`, which does not extrapolate.
+      - --enable-feature=created-timestamp-zero-ingestion,promql-extended-range-selectors
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - tokens:/tokens:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      tokens: { condition: service_completed_successfully }
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:9090/-/ready']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    profiles: [metrics]
+
+  grafana:
+    <<: *service
+    image: grafana/grafana:${GRAFANA_VERSION:-12.4}
+    ports: ['${OBSERVE_AI_BIND:-127.0.0.1}:${GRAFANA_PORT:-4992}:3000']
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?run ./init.sh first}
+      GF_SECURITY_ALLOW_EMBEDDING: ${GRAFANA_ALLOW_EMBEDDING:-false}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      LOGS_READER_PASSWORD: ${LOGS_READER_PASSWORD:?run ./init.sh first}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/api/health']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    profiles: [metrics]
+
+  # The machine's own CPU, memory, disks and AMD GPU.
+  node-exporter:
+    <<: *service
+    image: quay.io/prometheus/node-exporter:${NODE_EXPORTER_VERSION:-v1.9.1}
+    command: ['--path.rootfs=/host', '--collector.drm']
+    pid: host
+    volumes: ['/:/host:ro,rslave']
+    profiles: [node]
+
+  # ── Logs ──────────────────────────────────────────────────────────────────
+  elasticsearch:
+    <<: *service
+    image: elasticsearch:${ELASTIC_VERSION:-9.5.3}
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: 'true'
+      # Plain HTTP inside the stack's own network; Kibana and Logstash are the
+      # only clients and the port is not published.
+      xpack.security.http.ssl.enabled: 'false'
+      xpack.license.self_generated.type: basic
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?run ./init.sh first}
+      ES_JAVA_OPTS: -Xms${ES_HEAP:-512m} -Xmx${ES_HEAP:-512m}
+    volumes: ['elasticsearch-data:/usr/share/elasticsearch/data']
+    mem_limit: ${ES_MEMORY:-2g}
+    healthcheck:
+      # Yellow is as good as it gets: one node cannot hold a replica.
+      test:
+        - CMD-SHELL
+        - curl -fsS -u "elastic:$$ELASTIC_PASSWORD" 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s'
+      interval: 10s
+      timeout: 10s
+      retries: 18
+      start_period: 60s
+    profiles: [logs]
+
+  # Accounts, retention and index templates. Runs to completion on every `up`.
+  logs-setup:
+    <<: *service
+    restart: 'no'
+    image: elasticsearch:${ELASTIC_VERSION:-9.5.3}
+    entrypoint: [bash, /stack/setup/logs.sh]
+    environment: &logs-secrets
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?run ./init.sh first}
+      KIBANA_PASSWORD: ${KIBANA_PASSWORD:?run ./init.sh first}
+      LOGS_WRITER_PASSWORD: ${LOGS_WRITER_PASSWORD:?run ./init.sh first}
+      LOGS_READER_PASSWORD: ${LOGS_READER_PASSWORD:?run ./init.sh first}
+    volumes: ['.:/stack:ro']
+    depends_on: { elasticsearch: { condition: service_healthy } }
+    profiles: [logs]
+
+  logstash:
+    <<: *service
+    image: logstash:${ELASTIC_VERSION:-9.5.3}
+    environment:
+      LS_JAVA_OPTS: -Xms${LS_HEAP:-512m} -Xmx${LS_HEAP:-512m}
+      XPACK_MONITORING_ENABLED: 'false'
+      LOGS_WRITER_PASSWORD: ${LOGS_WRITER_PASSWORD:?run ./init.sh first}
+      LOGS_INTAKE_PASSWORD: ${LOGS_INTAKE_PASSWORD:?run ./init.sh first}
+      LABEL_PREFIX: ${LABEL_PREFIX:-ai.observe}
+    volumes:
+      - ./logstash/pipelines.yml:/usr/share/logstash/config/pipelines.yml:ro
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+      - ./logstash/scripts:/usr/share/logstash/scripts:ro
+      - logstash-data:/usr/share/logstash/data
+    depends_on: { logs-setup: { condition: service_completed_successfully } }
+    mem_limit: ${LS_MEMORY:-1536m}
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fsS http://127.0.0.1:9600/_node/pipelines/enrich']
+      interval: 10s
+      timeout: 10s
+      retries: 18
+      start_period: 60s
+    profiles: [logs]
+
+  kibana:
+    <<: *service
+    image: kibana:${ELASTIC_VERSION:-9.5.3}
+    ports: ['${OBSERVE_AI_BIND:-127.0.0.1}:${KIBANA_PORT:-4993}:5601']
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_PASSWORD:?run ./init.sh first}
+      XPACK_SECURITY_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?run ./init.sh first}
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      XPACK_REPORTING_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      SERVER_PUBLICBASEURL: ${KIBANA_PUBLIC_URL:-http://127.0.0.1:4993}
+      TELEMETRY_OPTIN: 'false'
+    volumes: ['kibana-data:/usr/share/kibana/data']
+    depends_on: { logs-setup: { condition: service_completed_successfully } }
+    mem_limit: ${KIBANA_MEMORY:-1536m}
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fsS http://127.0.0.1:5601/api/status | grep -q available']
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 120s
+    profiles: [logs]
+
+  # Saved searches and dashboards.
+  kibana-setup:
+    <<: *service
+    restart: 'no'
+    image: elasticsearch:${ELASTIC_VERSION:-9.5.3}
+    entrypoint: [bash, /stack/setup/kibana.sh]
+    environment: *logs-secrets
+    volumes: ['.:/stack:ro']
+    depends_on: { kibana: { condition: service_healthy } }
+    profiles: [logs]
+
+  # Ships the output of containers that carry the label. It reads every
+  # container's log files and the engine's socket, so it is a part of its own.
+  filebeat:
+    <<: *service
+    image: elastic/filebeat:${ELASTIC_VERSION:-9.5.3}
+    user: root
+    command: [filebeat, -e, --strict.perms=false]
+    environment: { LABEL_PREFIX: '${LABEL_PREFIX:-ai.observe}' }
+    volumes:
+      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - ${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:ro
+      - ${CONTAINER_LOG_ROOT:-/var/lib/docker/containers}:/var/lib/docker/containers:ro
+      - filebeat-data:/usr/share/filebeat/data
+    depends_on: { logstash: { condition: service_healthy } }
+    profiles: [containers]
+
+  # ── Traces ────────────────────────────────────────────────────────────────
+  phoenix:
+    <<: *service
+    image: arizephoenix/phoenix:${PHOENIX_VERSION:-version-22.1.0}
+    ports: ['${OBSERVE_AI_BIND:-127.0.0.1}:${PHOENIX_PORT:-4994}:6006']
+    environment:
+      PHOENIX_WORKING_DIR: /mnt/data
+      PHOENIX_ENABLE_AUTH: 'true'
+      PHOENIX_SECRET: ${PHOENIX_SECRET:?run ./init.sh first}
+      PHOENIX_ADMIN_SECRET: ${PHOENIX_ADMIN_SECRET:?run ./init.sh first}
+      PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD: ${PHOENIX_PASSWORD:?run ./init.sh first}
+      PHOENIX_TELEMETRY_ENABLED: 'false'
+      PHOENIX_DEFAULT_RETENTION_POLICY_DAYS: ${TRACES_RETENTION_DAYS:-90}
+    volumes: ['phoenix-data:/mnt/data']
+    profiles: [traces]
+
+  # ── Summaries by a local model ────────────────────────────────────────────
+  digest:
+    <<: *app
+    command: [node, /app/collectors/digest.mjs]
+    environment:
+      OBSERVE_AI_URL: http://observe-ai:4990
+      OBSERVE_AI_READ_TOKEN_FILE: /tokens/digest-read
+      OBSERVE_AI_TOKEN_FILE: /tokens/digest-ingest
+      DIGEST_MODEL_URL: ${DIGEST_MODEL_URL:-http://host.docker.internal:11434}
+      DIGEST_MODEL: ${DIGEST_MODEL:-}
+      DIGEST_STATE: /state/digest.json
+    extra_hosts: ['host.docker.internal:host-gateway']
+    volumes:
+      - tokens:/tokens:ro
+      - digest-state:/state
+    depends_on:
+      tokens: { condition: service_completed_successfully }
+    profiles: [digest]
+
+networks:
+  default:
+    name: ${OBSERVE_AI_NETWORK:-observe-ai}
+
+volumes:
+  observe-data:
+  tokens:
+  digest-state:
+  prometheus-data:
+  grafana-data:
+  elasticsearch-data:
+  logstash-data:
+  kibana-data:
+  filebeat-data:
+  phoenix-data:

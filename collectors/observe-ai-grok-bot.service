@@ -1,0 +1,16 @@
+# A systemd user unit. Copy it to ~/.config/systemd/user, change the paths, and
+# put an ingest token in the credential file:
+#   observe_cli.mjs admin token create --role ingest --name grok-bot --tenant default
+[Unit]
+Description=Grok Bot activity into Observe AI
+
+[Service]
+Environment=OBSERVE_AI_URL=http://127.0.0.1:4990
+LoadCredential=token:%h/.observe-ai/grok-bot.token
+Environment=OBSERVE_AI_TOKEN_FILE=%d/token
+ExecStart=/usr/bin/env node %h/observe-ai/collectors/grok-bot.mjs
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

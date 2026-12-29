@@ -1,0 +1,12 @@
+# Publishes the stores themselves on loopback, for tools that query them.
+#   docker compose -f compose.yml -f compose.expose.yml up -d
+# Prometheus has no sign-in: any program on this machine can read it.
+services:
+  prometheus:
+    ports: ['127.0.0.1:${PROMETHEUS_PORT:-4995}:9090']
+  elasticsearch:
+    ports: ['127.0.0.1:${ELASTICSEARCH_PORT:-4996}:9200']
+  logstash:
+    ports:
+      - '127.0.0.1:${LOGS_CI_PORT:-4997}:8088'
+      - '127.0.0.1:${LOGS_JOURNAL_PORT:-4998}:8090'

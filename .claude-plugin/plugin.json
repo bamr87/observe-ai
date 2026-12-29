@@ -1,6 +1,6 @@
 {
   "name": "observe-ai",
-  "version": "0.9.12",
+  "version": "1.0.0-alpha.1",
   "description": "Real-time observability dashboard for Claude Code agents",
   "author": {
     "name": "bash-365"

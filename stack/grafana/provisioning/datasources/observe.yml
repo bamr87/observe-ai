@@ -1,0 +1,26 @@
+# The uids are fixed because the dashboards name them.
+apiVersion: 1
+datasources:
+  - name: Metrics (Prometheus)
+    uid: observe-metrics
+    type: prometheus
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData: { timeInterval: 30s, prometheusType: Prometheus }
+
+  - name: Logs (Elasticsearch)
+    uid: observe-logs
+    type: elasticsearch
+    url: http://elasticsearch:9200
+    editable: false
+    basicAuth: true
+    basicAuthUser: observe_reader
+    secureJsonData: { basicAuthPassword: $LOGS_READER_PASSWORD }
+    jsonData:
+      timeField: '@timestamp'
+      # No `interval`: these are data streams, and with one Grafana would look
+      # for dated index names that do not exist and show "No data".
+      index: 'logs-observe.*'
+      logMessageField: message
+      logLevelField: log.level

@@ -1,0 +1,11 @@
+# Four ways in, one way on. Every input hands its events to `enrich`, where the
+# field names, the masking of secrets and the choice of data stream happen once.
+# An input that wrote to the store itself would be one that nobody masks.
+#
+# Workers are set because the default is one per CPU for each pipeline, which on
+# a large machine is more than the heap holds.
+- { pipeline.id: containers-in, path.config: /usr/share/logstash/pipeline/00-containers-in.conf, pipeline.workers: 1 }
+- { pipeline.id: ci-in, path.config: /usr/share/logstash/pipeline/10-ci-in.conf, pipeline.workers: 1 }
+- { pipeline.id: otlp-in, path.config: /usr/share/logstash/pipeline/20-otlp-in.conf, pipeline.workers: 1 }
+- { pipeline.id: journal-in, path.config: /usr/share/logstash/pipeline/30-journal-in.conf, pipeline.workers: 1 }
+- { pipeline.id: enrich, path.config: /usr/share/logstash/pipeline/90-enrich-out.conf, pipeline.workers: 2 }

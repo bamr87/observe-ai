@@ -24,6 +24,7 @@ WORKDIR /app
 COPY --from=builder /app/server/node_modules server/node_modules
 COPY --from=builder /app/client/dist client/dist
 COPY app/server/src server/src
+COPY collectors collectors
 COPY app/server/tsconfig.json app/server/package.json server/
 COPY VERSION CHANGELOG.md LICENSE NOTICE ./
 
@@ -34,8 +35,10 @@ ENV NODE_ENV=production \
     OBSERVE_AI_DATA_DIR=/data \
     OBSERVE_AI_CLIENT_DIST_PATH=/app/client/dist
 
-# A named volume takes its owner from this directory.
-RUN install -d -o node -g node -m 0700 /data
+# A new named volume takes its owner from the directory it is mounted on. The
+# last two are used by the compose stack.
+RUN install -d -o node -g node -m 0700 /data \
+  && install -d -o node -g node /tokens /state
 VOLUME /data
 USER node
 EXPOSE 4990

@@ -1,28 +1,13 @@
 import { describe, expect, test } from 'vitest'
 import { applyContentMode, isSecretName, redactText, redactValue } from './redact'
+import { IN_CONTEXT, SECRETS } from '../../../../test/fixtures/secrets.mjs'
 import type { EventEnvelope } from '../types'
 
 const clean = (text: string) => redactText(text, () => {})
 const A = (n: number) => 'aB3'.repeat(Math.ceil(n / 3)).slice(0, n)
 
 describe('credentials are masked', () => {
-  // Built at run time, so no scanner takes this file for a leak.
-  const formats: Record<string, string> = {
-    'anthropic-key': `sk-ant-${A(40)}`,
-    'api-key': `sk-proj-${A(40)}`,
-    'github-token': `ghp_${A(36)}`,
-    'gitlab-token': `glpat-${A(20)}`,
-    'slack-token': `xoxb-${A(30)}`,
-    'aws-key-id': `AKIA${'A1'.repeat(8)}`,
-    'google-key': `AIza${A(35)}`,
-    'npm-token': `npm_${A(36)}`,
-    'hugging-face-token': `hf_${A(34)}`,
-    'stripe-key': `sk_live_${A(24)}`,
-    'observe-ai-token': `oai_${'a1b2c3'.repeat(2)}_${A(43)}`,
-    jwt: `eyJ${A(20)}.${A(30)}.${A(30)}`,
-    'private-key': `-----BEGIN RSA PRIVATE KEY-----\n${A(64)}\n-----END RSA PRIVATE KEY-----`,
-  }
-  test.each(Object.entries(formats))('%s', (kind, secret) => {
+  test.each(Object.entries(SECRETS))('%s', (kind, secret) => {
     for (const text of [secret, `before ${secret} after`, `{"k":"${secret}"}`]) {
       const out = clean(text)
       expect(out).not.toContain(secret.slice(0, 24))
@@ -35,14 +20,7 @@ describe('credentials are masked', () => {
     expect(clean(`x -----BEGIN PRIVATE KEY-----\n${A(500)}`)).toBe('x [redacted:private-key]')
   })
 
-  test.each([
-    ['Authorization: Bearer abcdefghijklmnop1234', 'abcdefghijklmnop'],
-    ['postgres://app:hunter2@db:5432/x', 'hunter2'],
-    ['DATABASE_PASSWORD=correcthorsebattery', 'correcthorse'],
-    ['export API_KEY="abcdefghijkl"', 'abcdefghijkl'],
-    ['{\\"client_secret\\": \\"zzzzyyyyxxxx\\"}', 'zzzzyyyy'],
-    ["password: 'opensesame1'", 'opensesame1'],
-  ])('%s', (text, secret) => {
+  test.each(IN_CONTEXT)('%s', (text, secret) => {
     expect(clean(text)).not.toContain(secret)
   })
 

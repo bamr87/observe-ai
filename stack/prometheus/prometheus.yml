@@ -1,0 +1,26 @@
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files: [/etc/prometheus/rules.yml]
+
+# More targets: put a file with a `scrape_configs:` list in scrape.d.
+scrape_config_files: [/etc/prometheus/scrape.d/*.yml]
+
+scrape_configs:
+  - job_name: observe-ai
+    authorization: { credentials_file: /tokens/monitor }
+    static_configs: [{ targets: ['observe-ai:4990'] }]
+
+  # What agents export, from the collector.
+  - job_name: agents
+    static_configs: [{ targets: ['otel-collector:8889'] }]
+    # Only the protobuf form carries the time a counter started, which gives
+    # each session's counter its zero.
+    scrape_protocols: [PrometheusProto, OpenMetricsText1.0.0, PrometheusText0.0.4]
+    honor_labels: true
+
+  # Found by name, so there is no dead target when the node part is off.
+  - job_name: node
+    dns_sd_configs: [{ names: [node-exporter], type: A, port: 9100 }]
+    relabel_configs: [{ target_label: instance, replacement: node-exporter }]

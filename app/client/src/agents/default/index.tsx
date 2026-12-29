@@ -30,6 +30,8 @@ export function processEvent(raw: RawEvent, ctx: ProcessingContext): { event: En
   const payloadToolUseId = (raw.payload as Record<string, unknown>).tool_use_id
   const toolUseId = typeof payloadToolUseId === 'string' ? payloadToolUseId : null
 
+  const { message } = raw.payload as Record<string, unknown>
+
   const toolName = deriveToolName(raw)
   const hookName = raw.hookName
 
@@ -58,7 +60,7 @@ export function processEvent(raw: RawEvent, ctx: ProcessingContext): { event: En
       .toLowerCase()
       .slice(0, 500),
     payload: raw.payload,
-    summary: hookName || '',
+    summary: typeof message === 'string' && message ? message : hookName || '',
   }
 
   return { event: enriched }

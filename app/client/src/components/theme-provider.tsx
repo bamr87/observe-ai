@@ -13,16 +13,21 @@ function getSystemTheme(): 'light' | 'dark' {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
+function storedMode(): ThemeMode {
+  const stored = localStorage.getItem('app-theme')
+  return stored === 'light' || stored === 'system' ? stored : 'dark'
+}
+
+const resolve = (mode: ThemeMode) => (mode === 'system' ? getSystemTheme() : mode)
+
+// As this file loads, before anything is drawn: set any later, a field is styled
+// light first and fades to dark.
+document.documentElement.classList.toggle('dark', resolve(storedMode()) === 'dark')
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [mode, setModeState] = useState<ThemeMode>(() => {
-    const stored = localStorage.getItem('app-theme')
-    if (stored === 'light' || stored === 'dark' || stored === 'system') return stored
-    return 'dark'
-  })
+  const [mode, setModeState] = useState<ThemeMode>(storedMode)
+  const resolved = resolve(mode)
 
-  const resolved = mode === 'system' ? getSystemTheme() : mode
-
-  // Before the first paint, or a dark page flashes light and fades.
   useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', resolved === 'dark')
     localStorage.setItem('app-theme', mode)

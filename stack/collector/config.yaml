@@ -1,0 +1,193 @@
+# The one address agents send OpenTelemetry to. It stores nothing: metrics go to
+# Prometheus, events to Logstash and traces to Phoenix. Traces and metrics are
+# masked here; events are masked in Logstash, with every other log.
+#
+# Tenancy: an emitter names its tenant in the resource attribute `tenant.id`
+# (OTEL_RESOURCE_ATTRIBUTES=tenant.id=acme). It becomes a metric label, a data
+# stream and a Phoenix project. The attribute is taken on trust from anyone who
+# holds OTLP_TOKEN, so it sorts data and does not wall it off.
+extensions:
+  health_check: { endpoint: 0.0.0.0:13133 }
+  bearertokenauth: { token: '${env:OTLP_TOKEN}' }
+
+receivers:
+  otlp:
+    protocols:
+      http: { endpoint: 0.0.0.0:4318, auth: { authenticator: bearertokenauth } }
+      grpc: { endpoint: 0.0.0.0:4317, auth: { authenticator: bearertokenauth } }
+
+processors:
+  # First in every pipeline, so the collector sheds load before it grows.
+  memory_limiter: { check_interval: 1s, limit_mib: 200, spike_limit_mib: 50 }
+  batch: { timeout: 5s, send_batch_size: 512 }
+
+  # A tenant name is a slug; anything else counts as unnamed.
+  transform/tenant:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements: &tenant
+          - set(attributes["tenant.id"], "default") where attributes["tenant.id"] == nil or not IsMatch(attributes["tenant.id"], "^[a-z0-9][a-z0-9-]{0,62}$")
+      - context: datapoint
+        statements:
+          - set(attributes["tenant"], resource.attributes["tenant.id"])
+    log_statements:
+      - { context: resource, statements: *tenant }
+    trace_statements:
+      - { context: resource, statements: *tenant }
+
+  # Phoenix files spans by this attribute: one project per tenant and service.
+  transform/project:
+    error_mode: ignore
+    trace_statements:
+      - context: resource
+        statements:
+          - set(attributes["openinference.project.name"], Concat([attributes["tenant.id"], attributes["service.name"]], "/"))
+
+  # Values shaped like a credential, in any span or metric attribute. The same
+  # formats as app/server/src/platform/redact.ts, in this engine's syntax.
+  redaction:
+    allow_all_keys: true
+    summary: silent
+    blocked_key_patterns:
+      - (?i)(^|[._-])(password|passwd|passphrase|secret|token|api_?key|access_?key|private_?key|authorization|cookie)$
+    blocked_values:
+      - -----BEGIN [A-Z ]{0,40}PRIVATE KEY[\s\S]*
+      - \boai_[a-z0-9]{12}_[A-Za-z0-9_-]{43}
+      - \bsk-[A-Za-z0-9_-]{20,}
+      - \bgh[pousr]_[A-Za-z0-9]{30,}
+      - \bgithub_pat_[A-Za-z0-9_]{40,}
+      - \bglpat-[A-Za-z0-9_-]{20,}
+      - \bxox[abeoprs]-[A-Za-z0-9-]{10,}
+      - hooks\.slack\.com/(services|workflows)/[A-Za-z0-9/_-]{20,}
+      - \b(AKIA|ASIA)[0-9A-Z]{16}\b
+      - \bAIza[0-9A-Za-z_-]{35}
+      - \bya29\.[0-9A-Za-z_-]{20,}
+      - \bnpm_[A-Za-z0-9]{36}
+      - \bpypi-[A-Za-z0-9_-]{50,}
+      - \bhf_[A-Za-z0-9]{30,}
+      - \b[rs]k_(live|test)_[A-Za-z0-9]{16,}
+      - \beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}
+      - (?i)\b(bearer|basic)\s{1,4}[A-Za-z0-9._~+/=-]{16,}
+      - '://[^\s:/@"''<>]{0,200}:[^\s@/"''<>]{1,500}@'
+      - '(?i)(password|passwd|passphrase|secret|api[_-]?key|access[_-]?key|private[_-]?key)["''\\]{0,4}\s{0,4}[:=]\s{0,4}["''\\]{0,4}[^\s"''\\,;(){}<>]{8,}'
+
+  # Claude Code's spans use their own attribute names. Phoenix reads
+  # OpenInference ones — without this mapping every span renders as an opaque
+  # "unknown" kind with no model, no token counts and no cost. Claude Code does
+  # not set gen_ai.usage.*, and its input_tokens EXCLUDE the prompt cache, so
+  # the prompt total is the three-way sum the monitoring docs prescribe.
+  # error_mode ignore: a statement that does not apply (a missing attribute)
+  # skips that statement, never the span.
+  transform/openinference:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - set(attributes["openinference.span.kind"], "AGENT") where name == "claude_code.interaction"
+          - set(attributes["openinference.span.kind"], "LLM") where name == "claude_code.llm_request"
+          - set(attributes["openinference.span.kind"], "TOOL") where name == "claude_code.tool"
+          - set(attributes["openinference.span.kind"], "CHAIN") where attributes["openinference.span.kind"] == nil
+          - set(attributes["llm.provider"], "anthropic") where name == "claude_code.llm_request"
+          - set(attributes["llm.system"], "anthropic") where name == "claude_code.llm_request"
+          # A request to a local model is not Anthropic's: see filter/local-cost.
+          - set(attributes["llm.provider"], "local") where name == "claude_code.llm_request" and attributes["model"] != nil and not IsMatch(attributes["model"], "^claude-")
+          - set(attributes["llm.system"], "local") where name == "claude_code.llm_request" and attributes["model"] != nil and not IsMatch(attributes["model"], "^claude-")
+          - set(attributes["llm.model_name"], attributes["model"]) where attributes["model"] != nil
+          - set(attributes["llm.token_count.completion"], attributes["output_tokens"]) where attributes["output_tokens"] != nil
+          - set(attributes["llm.token_count.prompt_details.cache_read"], attributes["cache_read_tokens"]) where attributes["cache_read_tokens"] != nil
+          - set(attributes["llm.token_count.prompt_details.cache_write"], attributes["cache_creation_tokens"]) where attributes["cache_creation_tokens"] != nil
+          - set(attributes["llm.token_count.prompt"], attributes["input_tokens"] + attributes["cache_read_tokens"] + attributes["cache_creation_tokens"]) where attributes["input_tokens"] != nil and attributes["cache_read_tokens"] != nil and attributes["cache_creation_tokens"] != nil
+          - set(attributes["llm.token_count.total"], attributes["llm.token_count.prompt"] + attributes["output_tokens"]) where attributes["llm.token_count.prompt"] != nil and attributes["output_tokens"] != nil
+          - set(attributes["tool.name"], attributes["tool_name"]) where attributes["tool_name"] != nil
+          - set(attributes["input.value"], attributes["user_prompt"]) where attributes["user_prompt"] != nil and attributes["user_prompt"] != "<REDACTED>"
+      # The OpenTelemetry GenAI semantic conventions (gen_ai.*), from any OTLP
+      # emitter that follows them rather than Claude Code's own names, such as
+      # the LangChain and LangGraph instrumentation. genai-openinference.yml is
+      # the map. These run after the default kind above, so a GenAI span's kind
+      # wins over CHAIN. Ollama is `local`, as for Claude Code's spans.
+      - context: span
+        statements:
+          - set(attributes["openinference.span.kind"], "AGENT") where attributes["gen_ai.operation.name"] == "invoke_agent"
+          - set(attributes["openinference.span.kind"], "LLM") where attributes["gen_ai.operation.name"] == "chat"
+          - set(attributes["openinference.span.kind"], "LLM") where attributes["gen_ai.operation.name"] == "text_completion"
+          - set(attributes["openinference.span.kind"], "LLM") where attributes["gen_ai.operation.name"] == "generate_content"
+          - set(attributes["openinference.span.kind"], "EMBEDDING") where attributes["gen_ai.operation.name"] == "embeddings"
+          - set(attributes["openinference.span.kind"], "TOOL") where attributes["gen_ai.operation.name"] == "execute_tool"
+          - set(attributes["openinference.span.kind"], "RETRIEVER") where attributes["gen_ai.operation.name"] == "retrieval"
+          - set(attributes["openinference.span.kind"], "CHAIN") where attributes["gen_ai.operation.name"] == "invoke_workflow"
+          - set(attributes["llm.provider"], attributes["gen_ai.provider.name"]) where attributes["gen_ai.provider.name"] != nil
+          - set(attributes["llm.system"], attributes["gen_ai.provider.name"]) where attributes["gen_ai.provider.name"] != nil
+          - set(attributes["llm.provider"], "local") where attributes["gen_ai.provider.name"] == "ollama"
+          - set(attributes["llm.system"], "local") where attributes["gen_ai.provider.name"] == "ollama"
+          - set(attributes["llm.model_name"], attributes["gen_ai.request.model"]) where attributes["gen_ai.request.model"] != nil
+          - set(attributes["llm.response.model_name"], attributes["gen_ai.response.model"]) where attributes["gen_ai.response.model"] != nil
+          - set(attributes["llm.token_count.prompt"], attributes["gen_ai.usage.input_tokens"]) where attributes["gen_ai.usage.input_tokens"] != nil
+          - set(attributes["llm.token_count.completion"], attributes["gen_ai.usage.output_tokens"]) where attributes["gen_ai.usage.output_tokens"] != nil
+          - set(attributes["llm.token_count.prompt_details.cache_read"], attributes["gen_ai.usage.cache_read.input_tokens"]) where attributes["gen_ai.usage.cache_read.input_tokens"] != nil
+          - set(attributes["llm.token_count.total"], attributes["gen_ai.usage.input_tokens"] + attributes["gen_ai.usage.output_tokens"]) where attributes["gen_ai.usage.input_tokens"] != nil and attributes["gen_ai.usage.output_tokens"] != nil
+          - set(attributes["tool.name"], attributes["gen_ai.tool.name"]) where attributes["gen_ai.tool.name"] != nil
+          - set(attributes["session.id"], attributes["gen_ai.conversation.id"]) where attributes["gen_ai.conversation.id"] != nil and attributes["session.id"] == nil
+
+  # Claude Code puts a price on every model it talks to, a local one included,
+  # and every reader sums those prices as API spend. Anthropic's model ids all
+  # start `claude-`; the estimate for any other model is removed here, once.
+  # Its tokens stay: they are real work.
+  filter/local-cost:
+    error_mode: ignore
+    metrics:
+      datapoint:
+        - 'metric.name == "claude_code.cost.usage" and attributes["model"] != nil and not IsMatch(attributes["model"], "^claude-")'
+  transform/local-cost:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          - set(attributes["cost_source"], "local") where attributes["model"] != nil and not IsMatch(attributes["model"], "^claude-")
+          - set(attributes["cost_usd"], 0.0) where attributes["cost_source"] == "local" and attributes["cost_usd"] != nil
+          - set(attributes["cost_usd_micros"], 0) where attributes["cost_source"] == "local" and attributes["cost_usd_micros"] != nil
+    # Kept out of transform/openinference: that is a mapping, this is a cost rule.
+    trace_statements:
+      - context: span
+        statements:
+          - set(attributes["cost_usd"], 0.0) where attributes["cost_usd"] != nil and attributes["model"] != nil and not IsMatch(attributes["model"], "^claude-")
+
+exporters:
+  # Scraped by Prometheus. Resource attributes stay off the labels: they are
+  # facts about the host that would multiply every series.
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    metric_expiration: 60m
+    resource_to_telemetry_conversion: { enabled: false }
+
+  # Uncompressed JSON, which Logstash's http input can decode.
+  otlp_http/logstash:
+    logs_endpoint: http://logstash:8089/v1/logs
+    encoding: json
+    compression: none
+    retry_on_failure: { enabled: true, max_elapsed_time: 120s }
+    sending_queue: { enabled: true, queue_size: 2000 }
+
+  otlp_http/phoenix:
+    traces_endpoint: http://phoenix:6006/v1/traces
+    headers: { authorization: 'Bearer ${env:PHOENIX_ADMIN_SECRET}' }
+    retry_on_failure: { enabled: true, max_elapsed_time: 120s }
+
+  nop:
+
+# init.sh sets the two exporters to `nop` when their store does not run.
+service:
+  extensions: [health_check, bearertokenauth]
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/local-cost, transform/tenant, redaction, batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/tenant, transform/local-cost, batch]
+      exporters: ['${env:LOGS_EXPORTER}']
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/tenant, transform/project, redaction, transform/openinference, transform/local-cost, batch]
+      exporters: ['${env:TRACES_EXPORTER}']

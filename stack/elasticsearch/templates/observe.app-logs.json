@@ -1,0 +1,125 @@
+{
+  "_meta": {
+    "managed_by": "observe-ai"
+  },
+  "data_stream": {},
+  "index_patterns": [
+    "logs-observe.app-*"
+  ],
+  "priority": 500,
+  "template": {
+    "mappings": {
+      "properties": {
+        "@timestamp": {
+          "type": "date"
+        },
+        "container": {
+          "properties": {
+            "id": {
+              "type": "keyword"
+            },
+            "image": {
+              "properties": {
+                "name": {
+                  "type": "keyword"
+                }
+              }
+            },
+            "name": {
+              "type": "keyword"
+            }
+          }
+        },
+        "ecs": {
+          "properties": {
+            "version": {
+              "type": "keyword"
+            }
+          }
+        },
+        "event": {
+          "properties": {
+            "dataset": {
+              "type": "keyword"
+            },
+            "module": {
+              "type": "keyword"
+            }
+          }
+        },
+        "host": {
+          "properties": {
+            "name": {
+              "type": "keyword"
+            }
+          }
+        },
+        "log": {
+          "properties": {
+            "level": {
+              "type": "keyword"
+            },
+            "logger": {
+              "type": "keyword"
+            }
+          }
+        },
+        "message": {
+          "type": "match_only_text"
+        },
+        "observe": {
+          "properties": {
+            "tenant": {
+              "type": "keyword"
+            },
+            "category": {
+              "type": "keyword"
+            },
+            "project": {
+              "type": "keyword"
+            },
+            "repo": {
+              "type": "keyword"
+            },
+            "stack": {
+              "type": "keyword"
+            }
+          }
+        },
+        "service": {
+          "properties": {
+            "name": {
+              "type": "keyword"
+            },
+            "version": {
+              "type": "keyword"
+            }
+          }
+        },
+        "trace": {
+          "properties": {
+            "id": {
+              "type": "keyword"
+            },
+            "request_id": {
+              "type": "keyword"
+            }
+          }
+        },
+        "url": {
+          "properties": {
+            "full": {
+              "index": false,
+              "type": "keyword"
+            }
+          }
+        }
+      }
+    },
+    "settings": {
+      "index.lifecycle.name": "observe.app-logs",
+      "index.number_of_replicas": 0,
+      "index.number_of_shards": 1
+    }
+  }
+}

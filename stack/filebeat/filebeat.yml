@@ -1,0 +1,40 @@
+# A container joins the logs by carrying the label `ai.observe.project`
+# (LABEL_PREFIX changes the prefix) and leaves by dropping it. The stack's own
+# services carry none, so the shipper never ships its own output.
+filebeat.autodiscover:
+  providers:
+    - type: docker
+      hints.enabled: false
+      templates:
+        - condition:
+            has_fields: ['docker.container.labels.${LABEL_PREFIX}.project']
+          config:
+            - type: filestream
+              id: container-${data.docker.container.id}
+              paths:
+                - '/var/lib/docker/containers/${data.docker.container.id}/*.log'
+                # Rootless Podman, with CONTAINER_LOG_ROOT set to its
+                # overlay-containers directory.
+                - '/var/lib/docker/containers/${data.docker.container.id}/userdata/*.log'
+              prospector.scanner.symlinks: true
+              close.on_state_change.removed: false
+              parsers:
+                - container: ~
+                # A JSON line's keys land at the root. Any other line keeps its
+                # text and is marked, without an error in Filebeat's own log.
+                - ndjson:
+                    target: ''
+                    add_error_key: true
+                    message_key: msg
+                    ignore_decoding_error: true
+
+processors:
+  - drop_fields:
+      fields: ['agent.ephemeral_id', 'agent.id', 'agent.version', 'ecs.version']
+      ignore_missing: true
+
+# Through Logstash, which masks secrets, and never straight to the store.
+output.logstash:
+  hosts: ['logstash:5044']
+
+logging.to_files: false
