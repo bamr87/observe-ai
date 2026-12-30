@@ -9,6 +9,8 @@ Optional:
 * `public` — levels used instead when the key is a globally routable IP address (this machine is LAN-only)
 * `new` — severity when the key has never been seen before (remembered in the database; the first run's backfill
   only learns)
+* `apart` — hits of one key closer together than this many seconds count once: a driver logs the same fault several
+  times in the same instant
 * `severity` "info" records an event without an alert
 
 Override any field, or disable a rule, in the machine file: [triage.rules.ssh-auth-failures] levels = [[10, "high"]]
@@ -79,7 +81,7 @@ RULES: dict[str, dict] = {
     },
     # ---- hardware and kernel ------------------------------------------------------------------------------------
     "gpu-fault": {
-        "category": "hardware", "ident": r"^kernel$", "window": 3600,
+        "category": "hardware", "ident": r"^kernel$", "window": 3600, "apart": 30,
         "match": r"amdgpu.*(?:ring \S+ timeout|GPU reset|GPU recovery|VM_L2_PROTECTION_FAULT|page fault|GPU fault|"
                  r"failed to (?:initialize|resume|load)|hang)(?P<key>)",
         "levels": [[1, "high"], [3, "critical"]],
@@ -127,7 +129,8 @@ RULES: dict[str, dict] = {
     },
     "disk-full": {
         "category": "system", "window": 3600,
-        "match": r"No space left on device(?P<key>)",
+        # the error as programs write it, not a text that quotes it: "write /x: no space left on device", "[Errno 28] …"
+        "match": r"(?:^|: |\] )(?i:no space left on device)(?P<key>)(?=\s*(?:$|[.,:;)\]'\"\\]|\(os error))",
         "levels": [[1, "high"]],
         "title": "no space left on device ({ident})",
     },
@@ -202,6 +205,7 @@ class Rule:
         self.new = spec.get("new")
         self.title = spec.get("title", name + ": {message}")
         self.cooldown = float(spec.get("cooldown", 0))
+        self.apart = float(spec.get("apart", 0))
         self.hits: dict[str, deque] = {}
 
     def check(self, ev: dict) -> dict | None:
@@ -221,7 +225,8 @@ class Rule:
 
     def count(self, key: str, ts: float) -> int:
         q = self.hits.setdefault(key, deque())
-        q.append(ts)
+        if not (q and self.apart and 0 <= ts - q[-1] < self.apart):
+            q.append(ts)
         while q and q[0] < ts - self.window:
             q.popleft()
         if len(self.hits) > 5000:   # a scan from many addresses: forget the quiet ones

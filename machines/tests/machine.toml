@@ -1,0 +1,16 @@
+# A machine with a bit of everything, for the tests.
+[machine]
+name = "box"
+prefix = "bx"
+
+[[apps]]
+kind = "ollama"
+unit = "ollama.service"
+
+[[apps]]
+kind = "postgres"
+service = "db"
+
+[agents]
+enabled = true
+ollama = "http://127.0.0.1:11434"

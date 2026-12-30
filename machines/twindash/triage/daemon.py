@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -22,9 +23,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ..otlp import Tracer
 from ..util import log_error
 from . import rank, settings
+from .addresses import in_texts
 from .llm import LLM
 from .notify import Notifier
-from .patterns import FIELDS, fingerprint, parse, template
+from .patterns import AUTO_NAME, FIELDS, fingerprint, parse, template
+from .reports import Reports
 from .rules import Engine, compile_rules
 from .ship import Shipper
 from .store import Store
@@ -52,6 +55,7 @@ class Triage:
         tc = self.t["trace"]
         self.tracer = Tracer(tc["url"], "twindash-triage", tc["project"], {"host.name": m["name"]})
         self.redact = [re.compile(r) for r in self.t["redact"]]
+        self.reports = Reports()
         self.engine = Engine(compile_rules(self.t["rules"]), float(self.t["cooldown"]), self.store.seen)
         self.ship = Shipper(self.t["elk"], self.notifier.host) if self.t["elk"]["url"] else None
         self.lock = threading.RLock()
@@ -62,7 +66,7 @@ class Triage:
         self.recent: deque = deque(maxlen=20000)               # (ts, fp): what else was logged around a pattern
         self.queue: dict[str, dict] = {}
         self.counts = Counter()
-        self.stats = {"new": 0, "alerts": Counter(), "llm_ok": 0, "llm_error": 0, "llm_seconds": 0.0, "llm_last": "",
+        self.stats = {"new": 0, "late": 0, "alerts": Counter(), "llm_ok": 0, "llm_error": 0, "llm_seconds": 0.0, "llm_last": "",
                       "llm_tokens": Counter()}
         self.streak: dict[str, int] = {}
         self.flood_fired: dict[str, float] = {}
@@ -110,12 +114,14 @@ class Triage:
         fp, ts = ev["fp"], ev["ts"]
         minute = int(ts // 60)
         with self.lock:
+            part = self.reports.line(ev)   # the header of the kernel report this line belongs to
             p = self.pats.get(fp)
             new = p is None
             if new:
                 p = self.pats[fp] = {"fp": fp, "ident": ev["ident"], "unit": ev["unit"], "template": ev["template"],
                                      "priority": ev["prio"], "first_seen": ts, "last_seen": ts, "total": 0, "samples": [],
                                      "verdict": None, "muted_until": None}
+            p["part_of"] = part or None
             p["total"] += 1
             p["last_seen"] = max(p["last_seen"] or ts, ts)
             p["priority"] = min(p["priority"], ev["prio"])
@@ -140,7 +146,7 @@ class Triage:
         muted = self.muted(p)
         if new:
             self.stats["new"] += 1
-            if ev["prio"] <= self.t["new_priority"] and not muted:
+            if ev["prio"] <= self.t["new_priority"] and not muted and self.judged(p, ev):
                 self.enqueue(fp, "new", 2)
         for h in hits:
             self.rule_hit(h, ev, p, muted)
@@ -155,6 +161,13 @@ class Triage:
 
     def muted(self, p: dict) -> bool:
         return bool(p.get("muted_until")) and p["muted_until"] > time.time()
+
+    def judged(self, p: dict, ev: dict | None = None) -> bool:
+        """Does this pattern get a verdict of its own?"""
+        if p.get("part_of"):
+            return False
+        oneoff = AUTO_NAME.fullmatch(ev["container"]) if ev else p["ident"] == "podman-run"
+        return not oneoff or bool(self.t["oneoff"])
 
     def fresh(self, p: dict) -> bool:
         r = self.t["retriage"]
@@ -174,7 +187,7 @@ class Triage:
             detail["verdict"] = {k: p.get(k) for k in ("verdict", "confidence", "title", "explanation", "action")}
         aid = self.emit({"ts": ev["ts"], "severity": h["severity"], "source": "rule", "rule": h["rule"],
                          "category": h["category"], "fp": ev["fp"], "key": h["key"], "title": h["title"], "detail": detail})
-        if not self.fresh(p):
+        if not self.fresh(p) and not p.get("part_of"):
             self.enqueue(ev["fp"], f"rule:{h['rule']}", 4 + rank(h["severity"]), alert_id=aid, floor=h["severity"],
                          rule_title=h["title"])
 
@@ -227,7 +240,7 @@ class Triage:
     def flush(self) -> None:
         with self.lock:
             pats = [{k: self.pats[fp][k] for k in ("fp", "ident", "unit", "template", "priority", "first_seen",
-                                                    "last_seen", "total", "samples")} for fp in self.dirty]
+                                                    "last_seen", "total", "samples", "part_of")} for fp in self.dirty]
             pending, self.pending, self.dirty = self.pending, {}, set()
             cursor = self.cursor
         if pats or pending:
@@ -277,7 +290,7 @@ class Triage:
         # bursts: a judged pattern suddenly far above its own last hour
         for fp, n in busy.items():
             p = self.pats.get(fp)
-            if not p or not p.get("verdict") or fp in self.queue or n < b["min"] or self.muted(p):
+            if not p or not p.get("verdict") or fp in self.queue or n < b["min"] or self.muted(p) or not self.judged(p):
                 continue
             with self.lock:
                 hour = sum(c for m, c in self.mc.get(fp, ()) if minute - 60 <= m < minute)
@@ -311,7 +324,8 @@ class Triage:
                 return None, None
             cut, worst = time.time() - 86400, int(self.t["new_priority"])
             for fp, p in sorted(self.pats.items(), key=lambda kv: (kv[1]["priority"], -kv[1]["total"])):
-                if p["priority"] <= worst and (p["last_seen"] or 0) >= cut and not self.muted(p) and not self.fresh(p):
+                if p["priority"] <= worst and (p["last_seen"] or 0) >= cut and not self.muted(p) \
+                        and self.judged(p) and not self.fresh(p):
                     return fp, {"score": 0, "reasons": {"stale" if p.get("verdict") else "unjudged"}, "since": time.time()}
         return None, None
 
@@ -339,7 +353,8 @@ class Triage:
     def around(self, p: dict, span: float = 120) -> list[str]:
         lo, hi = (p["last_seen"] or 0) - span, (p["last_seen"] or 0) + span
         with self.lock:
-            c = Counter(fp for ts, fp in self.recent if lo <= ts <= hi and fp != p["fp"])
+            c = Counter(fp for ts, fp in self.recent if lo <= ts <= hi and fp != p["fp"]
+                        and (self.pats.get(fp) or {}).get("part_of") != p["fp"])
         out = []
         for fp, n in c.most_common(8):
             q = self.pats.get(fp)
@@ -371,6 +386,13 @@ class Triage:
         lines.append("Why you are asked: " + "; ".join(why))
         if p.get("verdict"):
             lines.append(f"Earlier verdict: {p['verdict']} — {p.get('title')}")
+        known = in_texts([p["template"], *p["samples"][-4:]], self.t["networks"])
+        if known:
+            lines.append("Addresses in it: " + "; ".join(known))
+        report = self.reports.of(p["fp"])
+        if report:
+            lines.append("It opens a kernel report. Judge the report as one event; its next lines:")
+            lines += [f"  {s}" for s in report[:20]]
         near = self.around(p)
         if near:
             lines.append("Logged within 2 minutes of it (other patterns):")
@@ -400,6 +422,7 @@ class Triage:
                "title": v["title"], "explanation": v.get("explanation", ""), "action": v.get("action", ""),
                "verdict_at": time.time(), "verdict_model": v["model"], "verdict_total": p["total"], "verdict_reason": reasons,
                "verdict_trace": span.trace_hex if self.tracer.url else None}
+        self.flush()   # a pattern seen in the last seconds has no row yet, and its verdict would be lost
         self.store.set_verdict(fp, rec)
         with self.lock:
             self.pats[fp].update(rec)
@@ -418,11 +441,18 @@ class Triage:
         floor = item.get("floor")
         if floor and rank(sev) <= rank(floor):
             return   # the rule's alert already says as much (and now carries the verdict)
+        age = time.time() - (p["last_seen"] or 0)
+        late = age > float(self.t["late"])
+        if late:   # judged long after it was logged (the model was busy, or a game ran): old news doesn't interrupt
+            self.stats["late"] += 1
+            if sev == "warn":
+                return
+            sev = "warn"
         last = self.store.last_alert(fp)
         if last and time.time() - last["ts"] < self.t["cooldown"] and rank(sev) <= rank(last["severity"]):
             return
         self.emit({"ts": time.time(), "severity": sev, "source": "llm", "rule": None, "category": rec["category"],
-                   "fp": fp, "key": "", "title": f"{rec['title']} ({p['ident']})",
+                   "fp": fp, "key": "", "title": f"{rec['title']} ({p['ident']})" + (f", last logged {ago(age)} ago" if late else ""),
                    "detail": {"verdict": {k: rec[k] for k in ("verdict", "confidence", "title", "explanation", "action")},
                               "ident": p["ident"], "template": p["template"], "samples": p["samples"][-3:],
                               "total": p["total"], "reasons": reasons}})
@@ -437,6 +467,7 @@ class Triage:
             n_pats = len(self.pats)
         out = {"started": self.started, "uptime": ago(time.time() - self.started), "reader": self.reader_state,
                "first_run": self.first_run, "patterns": n_pats, "new_patterns": self.stats["new"],
+               "late_verdicts": self.stats["late"],
                "entries": dict(self.counts), "per_minute": per_min, "queue": queue, "queue_len": len(self.queue),
                "alerts": dict(self.stats["alerts"]),
                "llm": {"state": self.llm.state, "model": self.t["llm"]["model"], "ok": self.stats["llm_ok"],
@@ -446,7 +477,7 @@ class Triage:
                "notify": self.t["notify"], "rules": [r.name for r in self.engine.rules]}
         if self.ship:
             out["elk"] = {"url": self.ship.url, "sent": self.ship.sent, "dropped": self.ship.dropped,
-                          "buffer": len(self.ship.q), "error": self.ship.error}
+                          "buffer": len(self.ship.q), "spooled_bytes": self.ship.spooled(), "error": self.ship.error}
         if self.tracer.url:
             out["trace"] = {"url": self.tracer.url, "project": self.t["trace"]["project"], "sent": self.tracer.sent,
                             "dropped": self.tracer.dropped, "error": self.tracer.error}
@@ -476,7 +507,8 @@ class Triage:
         if "elk" in s:
             out += [f"# TYPE {p}_elk_sent_total counter", f"{p}_elk_sent_total {s['elk']['sent']}",
                     f"# TYPE {p}_elk_dropped_total counter", f"{p}_elk_dropped_total {s['elk']['dropped']}",
-                    f"# TYPE {p}_elk_buffer gauge", f"{p}_elk_buffer {s['elk']['buffer']}"]
+                    f"# TYPE {p}_elk_buffer gauge", f"{p}_elk_buffer {s['elk']['buffer']}",
+                    f"# TYPE {p}_elk_spool_bytes gauge", f"{p}_elk_spool_bytes {s['elk']['spooled_bytes']}"]
         return "\n".join(out) + "\n"
 
 
@@ -532,6 +564,7 @@ class Handler(BaseHTTPRequestHandler):
                 if fp:
                     with tr.lock:
                         tr.pats[fp]["muted_until"] = until
+                    tr.flush()
                     tr.store.mute(fp, until, q.get("reason", ""))
                     tr.queue.pop(fp, None)
                     tr.notifier.event("mute", fp=fp, until=until, reason=q.get("reason", ""))
@@ -573,10 +606,16 @@ def run(cfg: dict) -> int:
         tr.ship.start()
     Handler.triage = tr
     srv = ThreadingHTTPServer((t["listen"], int(t["port"])), Handler)
+
+    def stop(*_) -> None:
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)   # systemd's stop: leave through the same door as ctrl-c
     print(f"twindash triage on http://{t['listen']}:{t['port']}/api/status — db {t['db']}", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
     tr.flush()
+    if tr.ship:
+        tr.ship.save()
     return 0

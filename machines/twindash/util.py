@@ -176,11 +176,29 @@ class Guard:
         return self.frame[:height]
 
 
+LOGGED: dict[tuple[str, str], list] = {}   # (where, error) → [when it was last written, repeats since]
+LOG_AGAIN, LOG_MAX = 3600, 10 * 2**20
+
+
 def log_error(where: str) -> None:
+    """The current exception, once an hour per place and message with a count of the repeats: a terminal left open
+    while Prometheus was down had written 87,013 tracebacks, 300 MB."""
+    e = sys.exc_info()[1]
+    key, now = (where, f"{type(e).__name__}: {e}"[:200]), time.time()
+    last = LOGGED.get(key)
+    if last and now - last[0] < LOG_AGAIN:
+        last[1] += 1
+        return
+    if len(LOGGED) > 1000:
+        LOGGED.clear()
+    LOGGED[key] = [now, 0]
+    again = f" ({last[1]} more since {time.strftime('%F %T', time.localtime(last[0]))})" if last and last[1] else ""
     try:
         Guard.LOG.parent.mkdir(parents=True, exist_ok=True)
+        if Guard.LOG.exists() and Guard.LOG.stat().st_size > LOG_MAX:
+            Guard.LOG.replace(Guard.LOG.with_suffix(".log.1"))
         with Guard.LOG.open("a") as f:
-            f.write(f"{time.strftime('%F %T')} {where}\n{traceback.format_exc()}\n")
+            f.write(f"{time.strftime('%F %T')} {where}{again}\n{traceback.format_exc()}\n")
     except OSError:
         pass
 
@@ -193,16 +211,19 @@ def run(cmd: list[str], timeout: float = 8) -> str:
         return ""
 
 
-def http(url: str, timeout: float = 2.0, body: dict | None = None) -> tuple[int, bytes, float]:
+def http(url: str, timeout: float = 2.0, body: dict | list | None = None, headers: dict | None = None,
+         method: str | None = None) -> tuple[int, bytes, float]:
     """(status, body, seconds). Status 0 = connection refused / timeout."""
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, headers={"content-type": "application/json"} if data else {})
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={**({"content-type": "application/json"} if data else {}), **(headers or {})})
     t = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.read(), time.monotonic() - t
     except urllib.error.HTTPError as e:
-        return e.code, e.read(), time.monotonic() - t
+        with e:
+            return e.code, e.read(), time.monotonic() - t
     except (OSError, ValueError):
         return 0, b"", time.monotonic() - t
 

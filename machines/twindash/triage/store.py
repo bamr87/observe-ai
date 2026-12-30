@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS patterns (
   first_seen REAL, last_seen REAL, total INTEGER, samples TEXT,
   verdict TEXT, confidence REAL, category TEXT, title TEXT, explanation TEXT, action TEXT,
   verdict_at REAL, verdict_model TEXT, verdict_total INTEGER, verdict_reason TEXT,
-  muted_until REAL, mute_reason TEXT, verdict_trace TEXT);
+  muted_until REAL, mute_reason TEXT, verdict_trace TEXT, part_of TEXT);
 CREATE TABLE IF NOT EXISTS minutes (fp TEXT, minute INTEGER, n INTEGER, PRIMARY KEY (fp, minute)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS minutes_by_minute ON minutes (minute);
 CREATE TABLE IF NOT EXISTS alerts (
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, v TEXT);
 """
 VERDICT = ("verdict", "confidence", "category", "title", "explanation", "action", "verdict_at", "verdict_model",
            "verdict_total", "verdict_reason", "verdict_trace")
-ADDED = {"patterns": {"verdict_trace": "TEXT"}}   # columns newer than a database: added on open
+ADDED = {"patterns": {"verdict_trace": "TEXT", "part_of": "TEXT"}}   # columns newer than a database: added on open
 
 
 class Store:
@@ -90,11 +90,12 @@ class Store:
     def flush(self, pats: list[dict], minutes: dict[tuple[str, int], int]) -> None:
         with self.lock, self.db:
             self.db.executemany(
-                "INSERT INTO patterns (fp, ident, unit, template, priority, first_seen, last_seen, total, samples) "
-                "VALUES (:fp, :ident, :unit, :template, :priority, :first_seen, :last_seen, :total, :samples_json) "
+                "INSERT INTO patterns (fp, ident, unit, template, priority, first_seen, last_seen, total, samples, part_of) "
+                "VALUES (:fp, :ident, :unit, :template, :priority, :first_seen, :last_seen, :total, :samples_json, :part_of) "
                 "ON CONFLICT (fp) DO UPDATE SET unit = excluded.unit, priority = min(priority, excluded.priority), "
-                "last_seen = excluded.last_seen, total = excluded.total, samples = excluded.samples",
-                [{**p, "samples_json": json.dumps(p["samples"], ensure_ascii=False)} for p in pats])
+                "last_seen = excluded.last_seen, total = excluded.total, samples = excluded.samples, "
+                "part_of = excluded.part_of",
+                [{"part_of": None, **p, "samples_json": json.dumps(p["samples"], ensure_ascii=False)} for p in pats])
             self.db.executemany(
                 "INSERT INTO minutes (fp, minute, n) VALUES (?, ?, ?) ON CONFLICT (fp, minute) DO UPDATE SET n = n + excluded.n",
                 [(fp, m, n) for (fp, m), n in minutes.items()])

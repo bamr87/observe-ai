@@ -163,7 +163,8 @@ def status(t: dict, argv: list[str]) -> int:
     print(f"  alerts    {', '.join(f'{k} {v}' for k, v in s['alerts'].items()) or 'none'} since start · notify ≥ {s['notify']}")
     if s.get("elk"):
         el = s["elk"]
-        print(f"  elk       {el['url']}: {el['sent']} sent, {el['buffer']} buffered, {el['dropped']} dropped"
+        print(f"  elk       {el['url']}: {el['sent']} sent, {el['buffer']} buffered, "
+              f"{el.get('spooled_bytes', 0) / 2**20:.1f} MB on disk, {el['dropped']} dropped"
               + (f" · {el['error']}" if el["error"] else ""))
     return 0
 

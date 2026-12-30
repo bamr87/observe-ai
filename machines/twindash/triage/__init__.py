@@ -39,6 +39,16 @@ DEFAULTS: dict = {
     "burst": {"factor": 10, "min": 20},       # a judged pattern at factor × its hourly rate (and ≥ min/min) is judged again
     "retriage": {"growth": 10, "age": 7 * 86400},   # … and after growing factor × since its verdict, or a week
     "new_priority": 4,                        # new patterns at this priority or worse (warning) get a verdict
+    "late": 3600,                             # a verdict on a line older than this no longer interrupts anyone: "degraded"
+                                              # is only stored, anything worse goes to the digest, marked with its age
+    "oneoff": False,                          # judge the output of unnamed one-off containers (podman run without
+                                              # --name)? Their author is watching it; the rules apply to it either way
+    "networks": {                             # networks to name for the LLM: add the LAN, a VPN …
+        "10.88.0.0/16": "a container on this machine (Podman's default network)",
+        "10.89.0.0/16": "a container on this machine, or its network's gateway (Podman)",
+        "172.17.0.0/16": "a container on this machine, or its network's gateway (Docker)",
+        "10.0.2.0/24": "a rootless container on this machine",
+    },
     "keep_days": 30,                          # per-minute counts; patterns unseen 90 days and alerts after a year go too
     "redact": [r"sk-ant-[A-Za-z0-9_\-]+", r"github_pat_[A-Za-z0-9_]+", r"gh[pous]_[A-Za-z0-9]{20,}",
                r"AIza[A-Za-z0-9_\-]{20,}", r"(?i)(password|passwd|token|secret)=\S+"],
@@ -55,7 +65,9 @@ DEFAULTS: dict = {
         "max_per_hour": 120,
         "confidence": {"suspicious": 0.6, "critical": 0.5},   # below these a verdict is recorded but doesn't alert
     },
-    "elk": {"url": "", "min_priority": 6, "batch": 500, "every": 5.0, "buffer": 20000},   # Logstash http input; "" = off
+    "elk": {"url": "", "user": "", "password_file": "", "min_priority": 6, "batch": 500, "every": 5.0,
+            "buffer": 20000,                  # Logstash http input; "" = off. Documents waiting in memory, and …
+            "spool": "~/.local/share/twindash/triage/spool", "spool_mb": 200},   # … on disk while it doesn't answer
     # each judgment as an OpenInference trace (pattern → the Ollama call: messages, tokens, timings) over OTLP/HTTP,
     # e.g. Phoenix's http://127.0.0.1:6006/v1/traces; "" = off. The pattern's fingerprint is the trace's session.id.
     "trace": {"url": "", "project": "twindash-triage"},
@@ -67,6 +79,8 @@ def settings(cfg: dict) -> dict:
     t = merge(DEFAULTS, cfg.get("triage") or {})
     for k in ("db", "events"):
         t[k] = expand(t[k])
+    for k in ("spool", "password_file"):
+        t["elk"][k] = expand(t["elk"][k])
     return t
 
 
