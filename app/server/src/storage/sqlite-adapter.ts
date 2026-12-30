@@ -1021,6 +1021,38 @@ export class SqliteAdapter implements EventStore {
     return this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) ?? null
   }
 
+  async getSessionHeads(query: { id: string } | { since: number; limit: number }): Promise<any[]> {
+    const active = 'COALESCE(s.last_activity, s.started_at)'
+    const which =
+      'id' in query ? 's.id = @id' : `${active} >= @since ORDER BY ${active} DESC LIMIT @limit`
+    return this.db
+      .prepare(
+        `SELECT s.*, p.slug AS project_slug, p.name AS project_name
+         FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+         WHERE ${which}`,
+      )
+      .all(query)
+  }
+
+  async getAgentClasses(sessionId: string): Promise<string[]> {
+    return this.db
+      .prepare(
+        `SELECT agent_class FROM agents
+         WHERE id IN (SELECT DISTINCT agent_id FROM events WHERE session_id = @id)
+           AND agent_class IS NOT NULL
+         GROUP BY agent_class ORDER BY MAX(id = @id) DESC, agent_class`,
+      )
+      .pluck()
+      .all({ id: sessionId }) as string[]
+  }
+
+  async countEvents(sessionId: string): Promise<number> {
+    return this.db
+      .prepare('SELECT COUNT(*) FROM events WHERE session_id = ?')
+      .pluck()
+      .get(sessionId) as number
+  }
+
   async getSessionTranscriptPath(sessionId: string): Promise<string | null> {
     const row = this.db
       .prepare(`SELECT transcript_path FROM sessions WHERE id = ?`)

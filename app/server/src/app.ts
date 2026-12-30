@@ -26,6 +26,7 @@ import transcriptStatsRouter from './routes/transcript-stats'
 import modelsRouter from './routes/models'
 import machinesRouter from './machines/routes'
 import telemetryRouter from './telemetry/routes'
+import insightsRouter from './routes/insights'
 
 export function createApp(platform: Platform) {
   const app = new Hono<AppEnv>()
@@ -84,6 +85,7 @@ export function createApp(platform: Platform) {
   app.route('/api', modelsRouter)
   app.route('/api', machinesRouter)
   app.route('/api', telemetryRouter)
+  app.route('/api', insightsRouter)
 
   // Global error handler — catches any uncaught exception from a route
   // handler. The detail stays in the server's log: it can hold a file path or

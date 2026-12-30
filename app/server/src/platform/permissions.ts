@@ -135,6 +135,7 @@ const RULES: Rule[] = [
   rule('GET', /^\/api\/filters\/[^/]+$/, 'read'),
   rule('GET', /^\/api\/db\/stats$/, 'read'),
   rule('GET', /^\/api\/telemetry\/(usage|metrics|logs|traces)$/, 'read'),
+  rule('GET', /^\/api\/insights\/(status|sessions|session|events|waiting|summary|flow)$/, 'read'),
   rule('GET', /^\/api\/changelog$/, 'self', false),
   rule('GET', /^\/api\/models\/pricing$/, 'self', false),
 ]

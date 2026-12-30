@@ -23,6 +23,7 @@ The first version of the fork. It starts from Agents Observe v0.9.12 and keeps i
 - `collectors/`: session summaries by a local model, and Grok Bot activity.
 - `names`: readable projects, titles and subagent names, with a preview, a journal and an undo.
 - `evaluate`: verdicts on the traces in Phoenix, for tool calls, requests, context use and whole sessions.
+- `/api/insights/*`: what each session did, cost, failed on and waits for, per session and summed over up to 30 days by repository, branch, model, tool and more.
 - Import from an Agents Observe database, and online backup.
 
 ### Fixes

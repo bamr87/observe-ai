@@ -1,63 +1,45 @@
 import { Hono } from 'hono'
-import { promises as fs } from 'node:fs'
 import type { EventStore } from '../storage/types'
 import { config } from '../config'
-import { locateTranscript } from '../services/transcript-path'
+import { findTranscript, type NoTranscript } from '../services/session-transcript'
 import { parseSessionTranscripts } from '../transcript-parser'
 import type { Tenant } from '../platform/control-db'
 import { redactValue } from '../platform/redact'
 
 type Env = { Variables: { store: EventStore; tenant: Tenant } }
 
+const refusals: Record<NoTranscript, () => [status: 404 | 413, error: string, message: string]> = {
+  server_off: () => [
+    404,
+    'disabled',
+    'Transcript parsing is disabled. Unset OBSERVE_AI_TRANSCRIPT_STATS (or remove the =0 override) on the server to re-enable.',
+  ],
+  tenant_off: () => [404, 'disabled', 'Reading transcripts is turned off for this tenant.'],
+  no_transcript: () => [404, 'no_transcript', 'No transcript path found for session.'],
+  file_not_found: () => [404, 'file_not_found', 'Transcript file not found.'],
+  file_too_large: () => [
+    413,
+    'file_too_large',
+    `Transcript file exceeds the ${Math.round(
+      config.transcriptStats.maxFileBytes / 1024 / 1024,
+    )} MB safety cap.`,
+  ],
+}
+
 const router = new Hono<Env>()
 
 router.get('/sessions/:sessionId/transcript-stats', async (c) => {
-  if (!config.transcriptStats.enabled) {
-    return c.json(
-      {
-        error: 'disabled',
-        message:
-          'Transcript parsing is disabled. Unset OBSERVE_AI_TRANSCRIPT_STATS (or remove the =0 override) on the server to re-enable.',
-      },
-      404,
-    )
-  }
-
   const { settings } = c.get('tenant')
-  if (!settings.transcripts) {
-    return c.json(
-      { error: 'disabled', message: 'Reading transcripts is turned off for this tenant.' },
-      404,
-    )
-  }
-
   const sessionId = c.req.param('sessionId')
   const store = c.get('store')
-  const hostPath = await store.getSessionTranscriptPath(sessionId)
-  if (!hostPath) {
-    return c.json({ error: 'no_transcript', message: 'No transcript path found for session.' }, 404)
-  }
-
-  const resolved = await locateTranscript(hostPath, config.transcriptStats.bases)
-  const stat = resolved ? await fs.stat(resolved).catch(() => null) : null
-  if (!resolved || !stat) {
-    return c.json({ error: 'file_not_found', message: 'Transcript file not found.' }, 404)
-  }
-
-  if (stat.size > config.transcriptStats.maxFileBytes) {
-    return c.json(
-      {
-        error: 'file_too_large',
-        message: `Transcript file exceeds the ${Math.round(
-          config.transcriptStats.maxFileBytes / 1024 / 1024,
-        )} MB safety cap.`,
-      },
-      413,
-    )
+  const found = await findTranscript(store, settings, sessionId)
+  if (typeof found === 'string') {
+    const [status, error, message] = refusals[found]()
+    return c.json({ error, message }, status)
   }
 
   try {
-    const stats = await parseSessionTranscripts(sessionId, store, resolved)
+    const stats = await parseSessionTranscripts(sessionId, store, found.path)
     // The figures come from counters, but each prompt carries its text.
     if (settings.content === 'metadata') {
       return c.json({ ...stats, prompts: stats.prompts.map((p) => ({ ...p, text: '' })) }, 200)

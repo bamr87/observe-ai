@@ -40,10 +40,21 @@ Read by `app/server/src/config.ts`. The CLI sets them when it starts the server 
 | `OBSERVE_AI_MAX_STREAMS_PER_TENANT` | `200` | Live streams one tenant may have open. Each open dashboard tab is one. |
 | `OBSERVE_AI_MAX_OPEN_STORES` | `64` | Tenant databases held open at once. |
 | `OBSERVE_AI_OFFLINE` | *(unset)* | `1` never fetches anything from the internet. Costs then use the cached price list. |
+| `OBSERVE_AI_TIMEZONE` | the server's own | The time zone of `/api/insights`: its times, and where a day begins. An IANA name such as `Europe/Berlin`; the server does not start with a name it does not know. A container's own zone is usually UTC. |
+| `OBSERVE_AI_HOST_NAME` | `local` | What `/api/insights` calls the machine of a session whose directory matches none of the tenant's `hosts`. |
 | `OBSERVE_AI_CLIENT_DIST_PATH` | derived | Path to the built React client (`app/client/dist`). Empty in dev runtime (Vite serves the client). |
 | `OBSERVE_AI_ALLOW_DB_RESET` | `backup` | Admin reset policy: `allow` (wipe without backup), `backup` (snapshot the DB then wipe), `deny` (refuse). |
 | `OBSERVE_AI_SHUTDOWN_DELAY_MS` | `0`; the CLI sets `30000` | Milliseconds without a connected client before the server stops itself. `0` never does. |
 | `OBSERVE_AI_LOG_LEVEL` | `info` | Server log level. Same values as the CLI variable. |
+
+## Session insights
+
+`/api/insights/*` works out what sessions did, cost and wait for. Two of its settings belong to a tenant, because they describe that tenant's machines and repositories. An admin of the tenant changes them with `PATCH /api/tenant/settings`; both are empty at first.
+
+| Setting | Example | Purpose |
+| --- | --- | --- |
+| `hosts` | `{"mac": "/Users/"}` | Names a machine by how the paths on it begin. Every other session is on `OBSERVE_AI_HOST_NAME`. |
+| `repositories` | `{"shop": ["shop-review"]}` | Repositories whose subdirectories count as the repository itself, each with the other names it is checked out under. A directory under its `projects/` still counts as a repository of its own. Without this a session belongs to the last part of its directory. |
 
 ## Transcript stats
 
