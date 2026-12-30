@@ -64,6 +64,11 @@ DEFAULTS: dict = {
         "processes": True,                # per-process VRAM/GTT/engine time from /proc/*/fdinfo (own processes)
     },
     "containers": {"enabled": True, "runtime": "", "logs": True},
+    "jobs": {                             # systemd services and timers: those set up here, and whatever failed
+        "enabled": True,
+        "scopes": ["user", "system"],
+        "include": "", "exclude": "",     # regexes on the unit's name: also list / never list
+    },
     "boards": [],                         # which boards, in order, in both UIs ([] = all of boards.ORDER)
     "apps": [],                           # application probes, see README
     "checks": {"apps": []},               # app names that get their own line in the health verdicts
@@ -111,6 +116,14 @@ DEFAULTS: dict = {
         "every": 3.0,                     # seconds between polls
         "window": 3600,                   # sessions with activity this recent are listed
         "keep": 300,                      # stream rows kept
+    },
+    "observe": {                          # tell an observe-ai server about this machine (twindash report)
+        "url": "",                        # e.g. http://127.0.0.1:4990; "" = off
+        "token_file": "~/.config/twindash/observe-ai.token",   # a token with the role "machine"
+        "name": "",                       # how the machine is called there (defaults to [machine].name)
+        "every": 30.0,                    # seconds between reports; 5 while somebody looks at the machine
+        "alerts": True,                   # send triage's alerts too
+        "allow": {"start": [], "stop": [], "restart": [], "alerts": False},   # what the server may ask for: see report.py
     },
     "terminal": {
         "socket": "twindash",             # its own tmux server; the machine's other tmux is untouched

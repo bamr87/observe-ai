@@ -42,13 +42,14 @@ from .collectors.containers import Inventory, JournalTail
 from .collectors.crashes import Crashes
 from .collectors.gpu import Gpus
 from .collectors.host import Host
+from .collectors.jobs import Jobs
 from .collectors.journal import Journal
 from .collectors.net import Net, ephemeral, exposure
 from .collectors.steam import steam
 from .collectors.storage import Storage
 from .util import CRIT, OK, WARN, gib, level, log_error, mem, rate, read, temps, hwmon
 
-FEEDS = ("checks", "containers", "gpus", "gpu_procs", "interfaces", "latency", "listeners", "connections",
+FEEDS = ("checks", "containers", "jobs", "resources", "gpus", "gpu_procs", "interfaces", "latency", "listeners", "connections",
          "loopback", "tcp", "journal", "filesystems", "disks", "space", "games", "crashes",
          "agent_sessions", "agent_events", "agent_procs", "agent_judgments", "llm_requests", "llm_models")
 
@@ -142,6 +143,10 @@ class Exporter:
         if cfg["journal"].get("enabled"):
             self.journal = Journal(cfg)
             self.journal.start()
+        self.jobs = None
+        if cfg["jobs"].get("enabled"):
+            self.jobs = Jobs(cfg)
+            self.errors["jobs"] = 0
         self.crashes = None
         if cfg["crashes"].get("enabled"):
             self.crashes = Crashes(cfg)
@@ -193,6 +198,8 @@ class Exporter:
             self.guard("containers", self.inv.refresh)
             self.guard("apps", self.probes.refresh)
         self.guard("host", self.host.slow)
+        if self.jobs:
+            self.guard("jobs", self.jobs.sample)
         if self.storage:
             self.guard("storage", self.storage.sample_fs)
         if self.steam_on:
@@ -409,6 +416,42 @@ class Exporter:
         body["title"] = (f"containers {len(running)}/{len(rows)} running · Σcpu {cpu:.0f}% · Σmem {mem(m)} · "
                          f"↓{rate(rx)} ↑{rate(tx)}")
 
+    def feed_jobs(self, body: dict) -> None:
+        if self.jobs:
+            body["rows"] = self.jobs.feed()
+            body["error"] = self.jobs.error or None
+            bad = sum(1 for r in body["rows"] if r["level"])
+            body["title"] = f"{len(body['rows'])} services and timers" + (f" · {bad} need a look" if bad else "")
+
+    def feed_resources(self, body: dict) -> None:
+        """How much of each thing the machine has is in use: one row each, with the thresholds its check uses."""
+        h, hc, rows = self.host.cur, self.cfg["host"], []
+        if h:
+            cpu, ncpu, mi = h["cpu"], h["ncpu"], h["mem"]
+            body.update(cpus=ncpu, load=h["load"], uptime=h["uptime"], temps=h["temps"])
+            rows.append({"kind": "cpu", "name": "CPU", "pct": cpu, "used": None, "total": None,
+                         "level": level(h["load"][0] / ncpu, *hc["load_per_cpu"])})
+            for kind, name, total, free, lim in (
+                    ("memory", "Memory", mi.get("MemTotal"), mi.get("MemAvailable", 0), hc["memory"]),
+                    ("swap", "Swap", mi.get("SwapTotal"), mi.get("SwapFree", 0), hc["swap"])):
+                if total:
+                    pct = 100 * (total - free) / total
+                    rows.append({"kind": kind, "name": name, "pct": pct, "used": total - free, "total": total,
+                                 "level": level(pct, *lim)})
+        for c in self.gpus.cards if self.gpus else ():
+            vram = 100 * c["vram_used"] / c["vram_total"] if c["vram_used"] is not None and c["vram_total"] else None
+            rows.append({"kind": "gpu", "name": c["gpu"], "pct": c["busy"], "used": None, "total": None, "level": 0,
+                         "power": c["power"], "temp": c["temps"].get("junction") or c["temps"].get("edge")})
+            rows.append({"kind": "vram", "name": f"{c['gpu']} memory", "pct": vram, "used": c["vram_used"],
+                         "total": c["vram_total"], "level": level(vram, *self.cfg["gpu"]["vram"])})
+        for m in hc["mounts"] if h else ():
+            v = h["mounts"].get(m["path"])
+            pct = 100 * v[1] / v[0] if v and v[0] else None
+            rows.append({"kind": "disk", "name": m["path"], "pct": pct, "used": v[1] if v else None,
+                         "total": v[0] if v else None, "note": m.get("note", "") if v else "not mounted",
+                         "level": level(pct, m.get("warn", 85), m.get("crit", 95)) if v else CRIT})
+        body["rows"] = rows
+
     def feed_gpus(self, body: dict) -> None:
         if not self.gpus:
             return
@@ -557,6 +600,13 @@ class Exporter:
                   "RAPL package energy; rate() = watts (needs a readable energy_uj)")
         if self.host.failed is not None:
             r.add("host_failed_units", len(self.host.failed))
+        for j in self.jobs.rows if self.jobs else ():
+            lb = {"scope": j["scope"], "job": j["name"]}
+            r.add("job_up", 1 if j["state"] == "active" else 0, lb, "a systemd service or timer: 1 while it is active")
+            r.add("job_failed", 1 if j["state"] == "failed" else 0, lb)
+            r.add("job_restarts_total", j["restarts"], lb, "restarts by systemd since the unit was last started by hand")
+            r.add("job_memory_bytes", j["mem"], lb)
+            r.add("job_cpu_seconds_total", j["cpu_seconds"], lb)
         if self.gpus:
             for g in self.gpus.cards:
                 lb = {"gpu": g["gpu"], "card": g["card"]}

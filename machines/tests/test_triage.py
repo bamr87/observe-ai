@@ -244,7 +244,7 @@ class Ship(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Intake)
         self.srv.got, self.srv.up, self.srv.auth = [], False, set()
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        threading.Thread(target=self.srv.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
 

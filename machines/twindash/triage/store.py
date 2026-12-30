@@ -150,19 +150,28 @@ class Store:
                 d = {**json.loads(r[0] or "{}"), **detail}
                 self.db.execute("UPDATE alerts SET detail = ? WHERE id = ?", (json.dumps(d, ensure_ascii=False), aid))
 
-    def alerts(self, after: int = 0, since: float = 0, min_rank: int = 0, limit: int = 200) -> list[dict]:
+    def alerts(self, after: int = 0, since: float = 0, min_rank: int = 0, limit: int = 200, oldest: bool = False) -> list[dict]:
+        """Oldest first. Of more than `limit`, the newest ones, or with `oldest` the first ones: to read on from there."""
         from . import SEVERITIES
         sevs = SEVERITIES[min_rank:] + ["digest"]
         with self.lock:
             rows = self.db.execute(
                 f"SELECT * FROM alerts WHERE id > ? AND ts >= ? AND severity IN ({','.join('?' * len(sevs))}) "
-                "ORDER BY id DESC LIMIT ?", (after, since, *sevs, limit)).fetchall()
+                f"ORDER BY id {'ASC' if oldest else 'DESC'} LIMIT ?", (after, since, *sevs, limit)).fetchall()
         out = []
-        for r in reversed(rows):
+        for r in rows if oldest else reversed(rows):
             d = dict(r)
             d["detail"] = json.loads(d["detail"] or "{}")
             out.append(d)
         return out
+
+    def unacked(self, limit: int = 2000) -> dict:
+        """The newest alerts nobody has acknowledged, and the id from which on the list is complete."""
+        with self.lock:
+            ids = [r[0] for r in self.db.execute("SELECT id FROM alerts WHERE acked = 0 AND severity != 'digest' "
+                                                 "ORDER BY id DESC LIMIT ?", (limit,))]
+            newest = self.db.execute("SELECT max(id) FROM alerts").fetchone()[0]
+        return {"ids": ids[::-1], "from": ids[-1] if len(ids) == limit else 0, "newest": newest or 0}
 
     def last_alert(self, fp: str) -> dict | None:
         with self.lock:

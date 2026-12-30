@@ -24,6 +24,7 @@ from ..otlp import Tracer
 from ..util import log_error
 from . import rank, settings
 from .addresses import in_texts
+from .health import Health
 from .llm import LLM
 from .notify import Notifier
 from .patterns import AUTO_NAME, FIELDS, fingerprint, parse, template
@@ -58,6 +59,7 @@ class Triage:
         self.reports = Reports()
         self.engine = Engine(compile_rules(self.t["rules"]), float(self.t["cooldown"]), self.store.seen)
         self.ship = Shipper(self.t["elk"], self.notifier.host) if self.t["elk"]["url"] else None
+        self.health = Health(cfg, self.store, self.emit, self.mask) if (self.t.get("health") or {}).get("enabled") else None
         self.lock = threading.RLock()
         self.pats = self.store.patterns()
         self.dirty: set[str] = set()
@@ -153,6 +155,11 @@ class Triage:
         if self.ship:
             self.ship.journal(ev)
 
+    def mask(self, s: str) -> str:
+        for rx in self.redact:
+            s = rx.sub("[REDACTED]", s)
+        return s
+
     def find(self, fp: str) -> str:
         """A fingerprint from a unique prefix."""
         with self.lock:
@@ -196,7 +203,8 @@ class Triage:
         a["id"] = aid
         self.stats["alerts"][a["severity"]] += 1
         self.notifier.event("alert", **a)
-        if a["severity"] == "digest" or rank(a["severity"]) >= rank(self.t["notify"]):
+        worst = max(rank(a["severity"]), rank((a.get("detail") or {}).get("resolved_from") or ""))   # "it is over" goes
+        if a["severity"] == "digest" or worst >= rank(self.t["notify"]):                              # where "it began" went
             v = (a.get("detail") or {}).get("verdict") or {}
             body = v.get("explanation") or (a.get("detail") or {}).get("message") or ""
             self.notifier.desktop(a["severity"], a["title"], body)
@@ -475,6 +483,8 @@ class Triage:
                        "seconds": round(self.stats["llm_seconds"], 1), "started_ollama": self.llm.started_unit,
                        "tokens": dict(self.stats["llm_tokens"])},
                "notify": self.t["notify"], "rules": [r.name for r in self.engine.rules]}
+        if self.health:
+            out["health"] = {"open": self.health.open(), "errors": self.health.state.get("errors") or {}}
         if self.ship:
             out["elk"] = {"url": self.ship.url, "sent": self.ship.sent, "dropped": self.ship.dropped,
                           "buffer": len(self.ship.q), "spooled_bytes": self.ship.spooled(), "error": self.ship.error}
@@ -526,8 +536,11 @@ class Handler(BaseHTTPRequestHandler):
                 body, ctype = json.dumps(tr.status(), default=list).encode(), "application/json"
             elif u.path == "/api/alerts":
                 rows = tr.store.alerts(after=int(q.get("after", 0)), since=float(q.get("since", 0)),
-                                       min_rank=max(0, rank(q.get("min", "info"))), limit=int(q.get("limit", 100)))
+                                       min_rank=max(0, rank(q.get("min", "info"))), limit=int(q.get("limit", 100)),
+                                       oldest=q.get("oldest") == "1")
                 body, ctype = json.dumps(rows, ensure_ascii=False).encode(), "application/json"
+            elif u.path == "/api/unacked":
+                body, ctype = json.dumps(tr.store.unacked()).encode(), "application/json"
             elif u.path == "/api/patterns":
                 rows = tr.store.window(time.time() - float(q.get("since", 3600)))[: int(q.get("limit", 50))]
                 body, ctype = json.dumps(rows, ensure_ascii=False).encode(), "application/json"
@@ -604,6 +617,8 @@ def run(cfg: dict) -> int:
         threading.Thread(target=target, daemon=True).start()
     if tr.ship:
         tr.ship.start()
+    if tr.health:
+        tr.health.start()
     Handler.triage = tr
     srv = ThreadingHTTPServer((t["listen"], int(t["port"])), Handler)
 
