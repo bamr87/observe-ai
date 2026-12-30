@@ -8,10 +8,11 @@
   "private": true,
   "scripts": {
     "start": "node start.mjs",
-    "test": "npm run test:scripts && npm run test:server && npm run test:client",
+    "test": "npm run test:scripts && npm run test:server && npm run test:client && npm run test:machines",
     "test:scripts": "vitest run",
     "test:server": "npm --prefix app/server test",
     "test:client": "npm --prefix app/client test",
+    "test:machines": "python3 -m unittest discover -s machines/tests",
     "typecheck": "npm --prefix app/server run typecheck && npm --prefix app/client run typecheck",
     "fmt": "prettier --write 'app/*/src/**/*.{ts,tsx}' '{hooks,collectors,stack,test,scripts}/**/*.mjs' start.mjs",
     "fmt:check": "prettier --check 'app/*/src/**/*.{ts,tsx}' '{hooks,collectors,stack,test,scripts}/**/*.mjs' start.mjs",

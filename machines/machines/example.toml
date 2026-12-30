@@ -53,6 +53,14 @@ container = "myapp-web-*"
 port = 8000                         # the container port; its published host port is found automatically
 path = "/healthz"
 
+# Show this machine on an Observe AI server's Machines page: twindash report install. Nothing may be asked of the
+# machine until [observe.allow] lists it.
+[observe]
+url = ""                            # https://observe.example.com; the token is in ~/.config/twindash/observe-ai.token
+[observe.allow]
+restart = []                        # e.g. ["user:shop.service", "container:shop-*"]
+alerts = false                      # true: alerts may be acknowledged, muted and judged again from there
+
 [[terminal.native]]
 name = "top"
 panes = ["@btop"]

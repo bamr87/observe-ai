@@ -60,10 +60,11 @@ oai token create --tenant acme --role ingest --name "build server"
 | --- | --- |
 | `operator` | Everything, for every tenant |
 | `monitor` | Read the server's counters, for Prometheus |
-| `admin` | Read, change and delete the tenant's data, manage its tokens, retention and masking |
-| `member` | Read, and rename or label sessions |
+| `admin` | Read, change and delete the tenant's data, manage its tokens, retention and masking, and start, stop and restart the jobs that a machine allows |
+| `member` | Read, rename or label sessions, and acknowledge or mute alerts |
 | `viewer` | Read |
 | `ingest` | Send events, and nothing else |
+| `machine` | Report on one [machine](MACHINES.md), and nothing else |
 
 Each tenant has limits, which an operator sets under **Settings → Tenants → Limits**. 0 is no limit.
 
@@ -102,6 +103,8 @@ OTEL_RESOURCE_ATTRIBUTES=tenant.id=acme
 Traces also need `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` and `OTEL_TRACES_EXPORTER=otlp`. The tenant becomes a Prometheus label (`tenant`), an Elasticsearch data stream (`logs-observe.claude-acme`) and a Phoenix project (`acme/claude-code`).
 
 A container's output joins the logs when it carries the label `ai.observe.project`. `ai.observe.repo`, `ai.observe.stack` and `ai.observe.tenant` add to it. `LABEL_PREFIX` changes the prefix, for containers that already carry labels.
+
+To show the machine itself, with its load, services, containers and alerts, see [Machines](MACHINES.md).
 
 ## Read telemetry through the dashboard
 

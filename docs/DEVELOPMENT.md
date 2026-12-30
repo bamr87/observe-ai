@@ -24,7 +24,10 @@ When the server lacks something that only the client machine has, such as a sess
 | `storage/` | The SQL, close to upstream's |
 | `routes/`, `websocket.ts` | The API and the live stream |
 | `insights/` | What sessions did, cost and wait for: `/api/insights/*`. It reads events a page at a time, lets other requests in between and keeps short strings only, because all tenants share the process |
+| `machines/` | What machines report and what is asked of them: `/api/machines/*` |
 | `cli.ts` | The admin command line, which works on the data directory itself |
+
+The other end of `machines/` is the Python program in [`machines/`](../machines/README.md) at the root. A change to the report changes `app/server/src/machines/report.ts` and `machines/twindash/report.py` together.
 
 Tests sit beside the code. `test-context.ts` gives one a real server with tenants and tokens.
 

@@ -13,7 +13,7 @@ The first version of the fork. It starts from Agents Observe v0.9.12 and keeps i
 
 ### Features
 
-- Tenants, each with a database of its own, and six roles from send-only to operator.
+- Tenants, each with a database of its own, and seven roles from send-only to operator.
 - An admin command line and dashboard pages for tenants, tokens, limits, retention and what is stored.
 - An audit log of sign-ins and administrative actions, kept for 400 days, and Prometheus metrics.
 - Limits for each tenant on events, bytes and changes a minute, storage and open streams, all on by default.
@@ -24,6 +24,9 @@ The first version of the fork. It starts from Agents Observe v0.9.12 and keeps i
 - `names`: readable projects, titles and subagent names, with a preview, a journal and an undo.
 - `evaluate`: verdicts on the traces in Phoenix, for tool calls, requests, context use and whole sessions.
 - `/api/insights/*`: what each session did, cost, failed on and waits for, per session and summed over up to 30 days by repository, branch, model, tool and more.
+- Machines: a page with each server's resources, alerts, services, timers and containers. Jobs that the machine's own file lists can be started, stopped and restarted from it. [docs/MACHINES.md](docs/MACHINES.md) explains it.
+- `machines/`: `twindash`, the program on the machine. It has terminal and Grafana boards, watches the journal with rules and a local model, and checks units, containers, memory, disks and sensors.
+- The stack takes your own Prometheus scrape jobs, Grafana dashboards and log retention: `SCRAPE_CONFIG_DIR`, `GRAFANA_DASHBOARDS_DIR` and `LOGS_RETENTION`.
 - Import from an Agents Observe database, and online backup.
 
 ### Fixes

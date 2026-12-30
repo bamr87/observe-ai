@@ -26,7 +26,7 @@ const word = (m: MachineSummary) => (m.online ? LEVEL[m.level] : `Last heard ${a
 /** Every machine that reports to this tenant, or one of them. */
 export function MachinesPage({ name }: { name: string }) {
   return (
-    <main className="flex-1 overflow-y-auto">
+    <main className="relative flex-1 overflow-y-auto">
       <div className="mx-auto max-w-6xl p-6">{name ? <Machine name={name} /> : <List />}</div>
     </main>
   )

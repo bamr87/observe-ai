@@ -11,4 +11,4 @@ What is planned, most useful first. Nothing here is built.
 | 5 | Evaluation: score sessions with rules and local models, compare models and harnesses | The record is there; the judgement on it is not |
 | 6 | PostgreSQL storage adapter and more than one server process | One process per data directory is the ceiling now |
 | 7 | More sources: Kilo, Grok and Cursor sessions, GitHub Actions runs | Claude Code, Codex and Hermes are covered; Grok Bot in part |
-| 8 | Alerts to email, chat and webhooks | Rules exist and reach nobody |
+| 8 | Alerts to email, chat and webhooks | Rules exist, and machines report alerts, but nobody is told unless they look |

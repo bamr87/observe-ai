@@ -50,6 +50,7 @@ Open <http://localhost:4990>, sign in with that token and create a tenant. [docs
 - **Limits.** Events expire after 90 days unless you say otherwise. Operators set a rate and a size per tenant.
 - **A record of use.** Sign-ins and administrative changes go to an audit log. Prometheus can read the server's counters.
 - **Token use and cost**, per session and per agent.
+- **The machines they run on.** Load, GPUs, disks, alerts, services and containers of each machine, and a restart button for the jobs that the machine's own file allows. [docs/MACHINES.md](docs/MACHINES.md) shows how.
 
 ## How it fits together
 
@@ -63,6 +64,9 @@ Open <http://localhost:4990>, sign in with that token and create a tenant. [docs
                              ├─ events ──► Logstash ─► Elasticsearch ─► Kibana
  containers, CI, journals ───┼───────────────┘
                              └─ traces ──► Phoenix
+
+ machines (twindash) ── state and alerts ──► dashboard server
+                    ◄── allowed requests ───
 ```
 
 | Path | What is there |
@@ -72,7 +76,8 @@ Open <http://localhost:4990>, sign in with that token and create a tenant. [docs
 | [`hooks/`](hooks), [`skills/`](skills) | What runs beside the agent, and the `/observe` commands |
 | [`stack/`](stack) | The compose file and the configuration of every store |
 | [`collectors/`](collectors) | Programs beside the server. `digest` and `grok-bot` send events, `names` gives sessions readable names, `evaluate` judges traces |
-| [`docs/`](docs) | [Operations](docs/OPERATIONS.md), [settings](docs/ENVIRONMENT.md), [security](SECURITY.md), [moving from Agents Observe](docs/MIGRATING.md), [development](docs/DEVELOPMENT.md), [decisions](docs/adr), [roadmap](docs/ROADMAP.md) |
+| [`machines/`](machines) | `twindash`, the program that watches a machine and reports to the dashboard: Python, no dependencies |
+| [`docs/`](docs) | [Operations](docs/OPERATIONS.md), [machines](docs/MACHINES.md), [settings](docs/ENVIRONMENT.md), [security](SECURITY.md), [moving from Agents Observe](docs/MIGRATING.md), [development](docs/DEVELOPMENT.md), [decisions](docs/adr), [roadmap](docs/ROADMAP.md) |
 
 ## License
 

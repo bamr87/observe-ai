@@ -279,7 +279,8 @@ def main(cfg: dict, argv: list[str]) -> int:
             print(f"reported {len(rep.jobs)} jobs to {rep.url} as {rep.name}")
         else:
             who = jget_auth(f"{rep.url}/api/auth/me", rep.token())
-            print(f"{rep.url}: signed in as {who.get('name')}, role {who.get('role')}, tenant {who.get('tenantId')}")
+            tenant = (who.get("tenant") or {}).get("id")
+            print(f"{rep.url}: signed in as {who.get('name')}, role {who.get('role')}, tenant {tenant}")
             for v in VERBS:
                 print(f"  {v:<8} {', '.join(rep.allow.get(v) or []) or 'nothing'}")
             print(f"  alerts   {'acknowledge, mute, judge' if rep.allow.get('alerts') else 'read only'}")
@@ -293,5 +294,4 @@ def jget_auth(url: str, token: str) -> dict:
     st, raw, _ = http(url, timeout=10, headers={"authorization": f"Bearer {token}"})
     if st != 200:
         raise RuntimeError(f"{url}: {st or 'does not answer'}")
-    d = json.loads(raw)
-    return d.get("principal") or d
+    return json.loads(raw)

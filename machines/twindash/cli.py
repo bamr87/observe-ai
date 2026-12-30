@@ -42,7 +42,7 @@ def usage() -> int:
 
 def load_named(argv: list[str]) -> tuple[dict, list[str]]:
     if not argv or argv[0].startswith("-"):
-        raise SystemExit("which machine? e.g. twindash tui x870e (machines/*.toml)")
+        raise SystemExit("which machine? A name under machines/, or the path of a machine file")
     return config.load(config.find(argv[0], REPO)), argv[1:]
 
 

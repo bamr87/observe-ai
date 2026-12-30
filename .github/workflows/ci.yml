@@ -41,7 +41,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck stack/init.sh stack/setup/*.sh scripts/*.sh
+      - run: shellcheck stack/init.sh stack/setup/*.sh scripts/*.sh machines/bin/twindash
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.11' }
+      - run: npm run test:machines
+      - run: machines/bin/twindash check example
 
   stack:
     name: image and stack
