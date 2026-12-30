@@ -35,7 +35,14 @@ services:
       OBSERVE_AI_OFFLINE: ${OBSERVE_AI_OFFLINE:-}
       OBSERVE_AI_TRANSCRIPT_STATS: '0'
       OBSERVE_AI_LOG_LEVEL: ${OBSERVE_AI_LOG_LEVEL:-info}
-    volumes: ['observe-data:/data']
+      # Where /api/telemetry reads. Always set: a part that does not run is
+      # reported as unavailable, and nothing else depends on it.
+      OBSERVE_AI_PROMETHEUS_URL: ${OBSERVE_AI_PROMETHEUS_URL-http://prometheus:9090}
+      OBSERVE_AI_ELASTICSEARCH_URL: ${OBSERVE_AI_ELASTICSEARCH_URL-http://elasticsearch:9200}
+      OBSERVE_AI_ELASTICSEARCH_PASSWORD: ${LOGS_READER_PASSWORD:-}
+      OBSERVE_AI_PHOENIX_URL: ${OBSERVE_AI_PHOENIX_URL-http://phoenix:6006}
+      OBSERVE_AI_PHOENIX_KEY_FILE: /tokens/phoenix-read
+    volumes: ['observe-data:/data', 'tokens:/tokens:ro']
     # The image has the same check, but Podman drops it when it builds an OCI image.
     healthcheck:
       test:
@@ -147,8 +154,8 @@ services:
     environment:
       discovery.type: single-node
       xpack.security.enabled: 'true'
-      # Plain HTTP inside the stack's own network; Kibana and Logstash are the
-      # only clients and the port is not published.
+      # Plain HTTP inside the stack's own network; its services are the only
+      # clients and the port is not published.
       xpack.security.http.ssl.enabled: 'false'
       xpack.license.self_generated.type: basic
       ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?run ./init.sh first}
@@ -271,6 +278,21 @@ services:
       PHOENIX_TELEMETRY_ENABLED: 'false'
       PHOENIX_DEFAULT_RETENTION_POLICY_DAYS: ${TRACES_RETENTION_DAYS:-90}
     volumes: ['phoenix-data:/mnt/data']
+    profiles: [traces]
+
+  # Makes the read-only key that the dashboard uses, once.
+  traces-setup:
+    <<: *app
+    restart: 'no'
+    command: [node, /setup/traces.mjs]
+    environment:
+      PHOENIX_URL: http://phoenix:6006
+      PHOENIX_ADMIN_SECRET: ${PHOENIX_ADMIN_SECRET:?run ./init.sh first}
+      KEY_FILE: /tokens/phoenix-read
+    volumes:
+      - tokens:/tokens
+      - ./setup:/setup:ro
+    depends_on: [phoenix]
     profiles: [traces]
 
   # ── Summaries by a local model ────────────────────────────────────────────

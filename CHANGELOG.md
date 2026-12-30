@@ -19,6 +19,7 @@ The first version of the fork. It starts from Agents Observe v0.9.12 and keeps i
 - Limits for each tenant on events, bytes and changes a minute, storage and open streams, all on by default.
 - A hook makes the server on a local port prove that it knows the token before it sends anything.
 - `stack/`: OpenTelemetry Collector, Prometheus, Grafana, Elasticsearch, Logstash, Kibana, Filebeat and Phoenix in one compose file, each behind a password.
+- `/api/telemetry`: a tenant's own usage, metrics, logs and traces from those stores, with its ordinary token.
 - `collectors/`: session summaries by a local model, and Grok Bot activity.
 - Import from an Agents Observe database, and online backup.
 

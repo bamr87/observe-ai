@@ -103,6 +103,28 @@ Traces also need `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` and `OTEL_TRACES_EXPORT
 
 A container's output joins the logs when it carries the label `ai.observe.project`. `ai.observe.repo`, `ai.observe.stack` and `ai.observe.tenant` add to it. `LABEL_PREFIX` changes the prefix, for containers that already carry labels.
 
+## Read telemetry through the dashboard
+
+A token that may read also reads its own tenant's metrics, logs and traces, at the dashboard's address. Nothing else has to be published.
+
+| Request | Answers |
+| --- | --- |
+| `GET /api/telemetry/usage` | Sessions, tokens, cost and events of Claude Code. `window` is `1h`, `24h` or `7d` |
+| `GET /api/telemetry/metrics` | PromQL in `query`, over `claude_code_*` metrics. `start`, `end` and `step` make it a range |
+| `GET /api/telemetry/logs` | Log lines, newest first. Filters: `repo`, `run`, `trace`, `session`, `event`, `level`, `text`, `since`, `until` |
+| `GET /api/telemetry/traces` | Traces, or spans with `trace_id` or `session`. `slowest=true` sorts them, and `session` with `group=trace` lists the traces of one session |
+
+```bash
+curl -G -H "Authorization: Bearer $TOKEN" http://localhost:4990/api/telemetry/metrics \
+  --data-urlencode 'query=sum by (model) (increase(claude_code_token_usage_tokens_total[24h] anchored))'
+```
+
+An answer covers at most 30 days, 200 series, 100 log lines and 50 spans. Each store has ten seconds, and a tenant may have four questions open at once. A part that is not running answers `{"available": false, "reason": …}`.
+
+Telemetry without a valid tenant name is filed under `default`, and so are CI logs and unlabelled containers. Whoever reads the tenant `default` reads those.
+
+Deleting a tenant leaves its telemetry in the stores until its time is up. A new tenant with the same id would read it, so choose another id.
+
 ## Session summaries
 
 Set `DIGEST_MODEL` in `stack/.env` to a model that an Ollama server has, and `DIGEST_MODEL_URL` if it is not on this machine. Then add the `digest` part. It covers one tenant, `DIGEST_TENANT`, and files a `SessionDigest` event in each session.
