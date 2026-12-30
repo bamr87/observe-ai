@@ -23,6 +23,7 @@ const CONTENT: Array<[ContentMode, string, string]> = [
 
 const ROLES: Array<[string, string]> = [
   ['ingest', 'Send events only'],
+  ['machine', 'Report on one machine'],
   ['viewer', 'Read'],
   ['member', 'Read, rename and filter'],
   ['admin', 'Everything in this tenant'],

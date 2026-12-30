@@ -20,6 +20,7 @@ from ..util import CRIT, OK, WARN, read, run
 
 HIST = 120           # samples kept per series
 LOG_CAP = 1 << 20    # bytes of appended log read per container per tick
+STOPPED = (0, 130, 137, 143)   # ended by itself, or by ctrl-c, kill or stop: somebody wanted that, nothing crashed
 ERR_RE = re.compile(rb"(?i)\b(error|exception|fatal|panic|traceback|critical|crit)\b")
 LOG_LOCK = threading.Lock()
 PORT_RE = re.compile(r"(?:(.*):)?(\d+)(?:-(\d+))?->(\d+)(?:-(\d+))?/(\w+)")
@@ -124,12 +125,16 @@ class Ctr:
         self.pid: int = info.get("Pid") or 0
         self.ports: dict[int, int] = port_map(info.get("Ports"))
 
+    @property
+    def crashed(self) -> bool:
+        return self.state == "exited" and self.exit_code not in STOPPED
+
     def health(self) -> int:
         if "unhealthy" in self.status:
             return CRIT
         if self.state == "running":
             return WARN if "starting" in self.status else OK
-        return CRIT if self.state == "exited" and self.exit_code else WARN
+        return CRIT if self.crashed else WARN
 
     # every tick
     def sample(self, hooks: dict) -> None:

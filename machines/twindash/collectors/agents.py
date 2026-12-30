@@ -2,7 +2,7 @@
 
   processes  every agent process here, from /proc ([agents].processes: Claude Code's CLI, the VS Code extension's copy,
              headless `claude -p` runs): where it works, CPU, memory, age
-  activity   Agents Observe's API ([agents].observe), polled every few seconds: the sessions its Claude Code hooks
+  activity   observe-ai's API, or Agents Observe's ([agents].observe, [agents].token_file), polled every few seconds: the sessions its Claude Code hooks
              report (this machine's, and other machines' that send to it) and their events, folded into one stream —
              prompts, tool calls (running → ok/failed, what they were given and what came back), subagents, permission
              requests, stops. Counted per event and per tool for Prometheus.
@@ -22,6 +22,7 @@ from collections import Counter, deque
 from pathlib import Path
 from urllib.parse import quote
 
+from ..config import expand
 from ..util import jget, log_error, read
 
 HZ = os.sysconf("SC_CLK_TCK")
@@ -178,10 +179,14 @@ class Agents(threading.Thread):
         api = self.a["observe"].rstrip("/")
         if not api:
             return
+        token = read(expand(self.a["token_file"])).strip() if self.a["token_file"] else ""
+
+        def get(path: str, timeout: float):
+            return jget(f"{api}/sessions/{path}", timeout, headers={"authorization": f"Bearer {token}"} if token else None)
         now = time.time()
-        recent = jget(f"{api}/sessions/recent?limit=100&since={int((now - float(self.a['window'])) * 1000)}", timeout=4)
+        recent = get(f"recent?limit=100&since={int((now - float(self.a['window'])) * 1000)}", 4)
         if not isinstance(recent, list):
-            self.observe_up, self.error = False, f"Agents Observe not answering at {api}"
+            self.observe_up, self.error = False, f"no sessions from {api}: it is down, or wants another token"
             return
         self.observe_up, self.error = True, ""
         for s in recent:
@@ -192,9 +197,9 @@ class Agents(threading.Thread):
                 continue
             if have is None:   # first sight: its latest events, not its whole history
                 n = int(s.get("eventCount") or 0)
-                evs = jget(f"{api}/sessions/{quote(sid, safe='')}/events?limit=60&offset={max(0, n - 60)}", timeout=6)
+                evs = get(f"{quote(sid, safe='')}/events?limit=60&offset={max(0, n - 60)}", 6)
             else:
-                evs = jget(f"{api}/sessions/{quote(sid, safe='')}/events?since={int(have)}", timeout=6)
+                evs = get(f"{quote(sid, safe='')}/events?since={int(have)}", 6)
             if not isinstance(evs, list):
                 continue
             info = self.sessions.setdefault(sid, {"tools": 0, "prompts": 0, "running": 0, "last_event": "", "doing": ""})

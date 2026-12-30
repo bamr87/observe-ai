@@ -355,7 +355,7 @@ class Exporter:
                 ctrs = list(self.inv.ctrs.values())
                 running = [c for c in ctrs if c.state == "running"]
                 sick = sorted(c.name for c in ctrs if "unhealthy" in c.status)
-                crashed = sorted(c.name for c in ctrs if c.state == "exited" and c.exit_code)
+                crashed = sorted(c.name for c in ctrs if c.crashed)
                 out.append(("stack", "stack", WARN if sick or crashed else OK, f"{len(running)}/{len(ctrs)} running" +
                             (f" · unhealthy {', '.join(sick)}" if sick else "") +
                             (f" · crashed {', '.join(crashed)}" if crashed else "")))
@@ -402,7 +402,7 @@ class Exporter:
             cur = c.cur
             app = self.probes.apps.get(c.id)
             rows.append({"name": c.name, "project": c.project, "service": c.service, "image": c.image,
-                         "state": c.state, "status": c.status, "level": c.health(),
+                         "state": c.state, "status": c.status, "exit": c.exit_code, "level": c.health(),
                          "cpu": cur.get("cpu"), "mem": cur.get("mem"), "mem_pct": cur.get("mem_pct"),
                          "rx": cur.get("rx"), "tx": cur.get("tx"), "net_note": "host network" if cur.get("host_net") else "",
                          "log": cur.get("log"), "err": cur.get("err"), "pids": cur.get("pids"), "vram": cur.get("vram"),

@@ -15,6 +15,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 from twindash import config, report  # noqa: E402
+from twindash.collectors.containers import Ctr  # noqa: E402
 from twindash.triage.store import Store  # noqa: E402
 
 FEEDS = {
@@ -116,6 +117,16 @@ class ReportCase(unittest.TestCase):
 
 
 class Says(ReportCase):
+    def test_a_container_somebody_stopped_is_no_trouble_and_a_crash_is(self):
+        def level(code, state="exited", status=""):
+            c = Ctr({"Id": "x", "State": state, "ExitCode": code, "Status": status})
+            row = {"name": "c", "state": state, "status": status, "exit": c.exit_code, "level": c.health()}
+            with mock.patch.dict(FEEDS, containers={"rows": [row]}):
+                return next(j["level"] for j in self.reporter().body()["jobs"] if j["id"] == "container:c")
+        self.assertEqual([level(c) for c in (0, 130, 137, 143, 1, 139)], [0, 0, 0, 0, 2, 2])
+        self.assertEqual(level(0, "running", "Up 2 hours (unhealthy)"), 2)
+        self.assertEqual(level(0, "running", "Up 2 seconds (starting)"), 1)
+
     def test_the_whole_machine_in_one_request(self):
         r = self.reporter(restart=["container:shop-*"])
         r.once()

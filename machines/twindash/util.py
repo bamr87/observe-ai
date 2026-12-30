@@ -228,8 +228,8 @@ def http(url: str, timeout: float = 2.0, body: dict | list | None = None, header
         return 0, b"", time.monotonic() - t
 
 
-def jget(url: str, timeout: float = 2.0, body: dict | None = None):
-    st, raw, _ = http(url, timeout, body)
+def jget(url: str, timeout: float = 2.0, body: dict | None = None, headers: dict | None = None):
+    st, raw, _ = http(url, timeout, body, headers=headers)
     if not st:
         return None
     try:

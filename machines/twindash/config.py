@@ -106,7 +106,8 @@ DEFAULTS: dict = {
     "agents": {                           # the agents board: what the AI agents here are doing, live
         "enabled": False,
         "processes": ["claude"],          # process names counted as agents (Claude Code: the CLI and the VS Code extension's)
-        "observe": "",                    # Agents Observe API for the hook event stream, e.g. http://127.0.0.1:4981/api
+        "observe": "",                    # observe-ai's (or Agents Observe's) API for the hook event stream, e.g. http://127.0.0.1:4990/api
+        "token_file": "",                 # observe-ai: a token with the role "viewer". Agents Observe needs none
         "dashboard": "",                  # links: Agents Observe as the viewer's browser reaches it, e.g. http://localhost:14981
         "phoenix": "",                    # links: Phoenix as the viewer's browser reaches it (triage judgments' traces)
         "ollama": "",                     # Ollama API: the models loaded, e.g. http://127.0.0.1:11434

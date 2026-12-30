@@ -83,7 +83,8 @@ class Reporter:
                 for r in units.get("rows") or []]
         jobs += [{"id": f"container:{r['name']}", "kind": "container", "name": r["name"], "description": r.get("image") or "",
                   "state": r.get("state") or "", "sub": r.get("status") or "", "mem": r.get("mem"), "cpu": r.get("cpu"),
-                  "group": r.get("project") or "", "level": r.get("level") or 0}
+                  "group": r.get("project") or "", "exit": None if r.get("state") == "running" else r.get("exit"),
+                  "level": 0 if r.get("level") == 1 and r.get("state") in ("exited", "created") else r.get("level") or 0}
                  for r in ctrs.get("rows") or [] if r.get("name")]
         for j in jobs:
             j["can"] = self.can(j["id"])
