@@ -20,6 +20,7 @@ export async function sweepTenant(platform: Platform, tenantId: string, days: nu
       await breathe()
     }
     const sessions = lease.store.pruneEmptySessions(cutoff)
+    lease.store.machines.prune(cutoff)
     while (lease.store.releasePages(2000)) await breathe()
     if (events) platform.metrics.pruned.inc({ tenant: tenantId }, events)
     return { events, sessions }

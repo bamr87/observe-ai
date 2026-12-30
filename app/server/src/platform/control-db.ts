@@ -110,14 +110,39 @@ export class ControlDb {
          ip TEXT
        );
        CREATE INDEX idx_audit_tenant ON audit_log(tenant_id, id);`,
+      // The role `machine`. SQLite cannot change a CHECK, so the table is rebuilt.
+      `CREATE TABLE tokens_new (
+         id TEXT PRIMARY KEY,
+         tenant_id TEXT REFERENCES tenants(id) ON DELETE CASCADE,
+         name TEXT NOT NULL,
+         role TEXT NOT NULL
+           CHECK (role IN ('operator','monitor','admin','member','viewer','ingest','machine')),
+         secret_hash TEXT NOT NULL,
+         created_at INTEGER NOT NULL,
+         expires_at INTEGER,
+         last_used_at INTEGER,
+         revoked_at INTEGER,
+         CHECK ((role IN ('operator','monitor')) = (tenant_id IS NULL))
+       );
+       INSERT INTO tokens_new
+         SELECT id, tenant_id, name, role, secret_hash, created_at, expires_at, last_used_at, revoked_at
+         FROM tokens;
+       DROP TABLE tokens;
+       ALTER TABLE tokens_new RENAME TO tokens;
+       CREATE INDEX idx_tokens_tenant ON tokens(tenant_id);`,
     ]
     const at = this.db.pragma('user_version', { simple: true }) as number
+    if (at >= steps.length) return
+    // Else dropping a table that is being rebuilt deletes the rows that point to
+    // it: every browser would be signed out.
+    this.db.pragma('foreign_keys = OFF')
     for (let v = at; v < steps.length; v++) {
       this.db.transaction(() => {
         this.db.exec(steps[v])
         this.db.pragma(`user_version = ${v + 1}`)
       })()
     }
+    this.db.pragma('foreign_keys = ON')
   }
 
   // --- tenants ---------------------------------------------------------------

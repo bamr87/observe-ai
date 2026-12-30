@@ -24,6 +24,7 @@ import type { Filter, FilterRow, FilterPattern } from '../types'
 import { randomUUID } from 'node:crypto'
 import { SEED_FILTERS } from './seed-filters'
 import { MAX_METADATA_CHARS } from '../limits'
+import { MachineStore } from '../machines/store'
 
 /** What one page of events may hold, and what one call may look through to fill it. */
 export const PAGE_ROWS = 2000
@@ -42,6 +43,7 @@ interface Removed {
 
 export class SqliteAdapter implements EventStore {
   private db: Database.Database
+  readonly machines: MachineStore
 
   constructor(dbPath: string) {
     this.db = new Database(dbPath)
@@ -483,6 +485,7 @@ export class SqliteAdapter implements EventStore {
       this.migrateBackgroundTicks()
       this.db.pragma('user_version = 1')
     }
+    this.machines = new MachineStore(this.db)
   }
 
   /**
@@ -1365,6 +1368,7 @@ export class SqliteAdapter implements EventStore {
     const idle = this.db.prepare('DELETE FROM agents WHERE 1=1').run().changes
     const sessions = this.db.prepare('DELETE FROM sessions WHERE 1=1').run().changes
     const projects = this.db.prepare('DELETE FROM projects WHERE 1=1').run().changes
+    this.machines.clear()
     return { projects, sessions, agents: agents + idle, events }
   }
 

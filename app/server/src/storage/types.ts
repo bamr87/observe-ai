@@ -1,6 +1,7 @@
 // app/server/src/storage/types.ts
 
 import type { Filter } from '../types'
+import type { MachineStore } from '../machines/store'
 
 export class DuplicateEventSignatureError extends Error {
   constructor(public readonly signatureHash: string) {
@@ -71,6 +72,8 @@ export interface AgentPatch {
 }
 
 export interface EventStore {
+  /** The tenant's machines, in the same database. */
+  readonly machines: MachineStore
   createProject(slug: string, name: string): Promise<number>
   getProjectById(id: number): Promise<any | null>
   getProjectBySlug(slug: string): Promise<any | null>
