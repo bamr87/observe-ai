@@ -59,6 +59,20 @@ Reads the agents' own transcripts to show token use, models and cost estimates p
 
 In `docker` runtime the CLI populates these from the resolved host paths and mounts each directory read-only. In `local` / `dev` runtime the server reads transcripts directly from the host paths, so the `_CONTAINER_BASE` pair is left empty. Missing host directories are silently skipped — a user without Codex installed doesn't need to clear the codex env vars.
 
+## Telemetry stores
+
+What `/api/telemetry` reads, for the tenant that asks. `stack/compose.yml` sets all of them. Without an address, or while nothing answers there, that part of the answer is `{"available": false, "reason": …}` and the rest of the server is not affected.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `OBSERVE_AI_PROMETHEUS_URL` | *(unset)* | Prometheus. It has no sign-in, so only the network protects it. |
+| `OBSERVE_AI_ELASTICSEARCH_URL` | *(unset)* | Elasticsearch. |
+| `OBSERVE_AI_ELASTICSEARCH_USER` | `observe_reader` | An account that can only read `logs-observe.*`. |
+| `OBSERVE_AI_ELASTICSEARCH_PASSWORD` | *(unset)* | Its password. The stack passes `LOGS_READER_PASSWORD`. |
+| `OBSERVE_AI_PHOENIX_URL` | *(unset)* | Phoenix. |
+| `OBSERVE_AI_PHOENIX_KEY` | *(unset)* | An API key of a Phoenix viewer. |
+| `OBSERVE_AI_PHOENIX_KEY_FILE` | *(unset)* | A file that holds the key instead. It is read at each request, because the stack writes it after the server has started. |
+
 ## Docker / runtime selection
 
 Controls where and how the server runs.

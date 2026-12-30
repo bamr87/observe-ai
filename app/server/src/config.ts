@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url'
 const logLevel = (process.env.OBSERVE_AI_LOG_LEVEL || 'info').toLowerCase()
 
 const dataDir = resolve(process.env.OBSERVE_AI_DATA_DIR || '../../data')
+const address = (raw: string | undefined) => (raw || '').replace(/\/+$/, '')
 const list = (raw: string | undefined) =>
   (raw || '')
     .split(',')
@@ -113,6 +114,19 @@ export const config = {
   consumerTtlMs: 30_000,
   sweepIntervalMs: 10_000,
   startupGraceMs: 60_000,
+
+  // The stores that /api/telemetry reads. Each is optional: an empty address, or
+  // one that nobody answers at, turns that part of the answers off.
+  telemetry: {
+    prometheusUrl: address(process.env.OBSERVE_AI_PROMETHEUS_URL),
+    elasticsearchUrl: address(process.env.OBSERVE_AI_ELASTICSEARCH_URL),
+    elasticsearchUser: process.env.OBSERVE_AI_ELASTICSEARCH_USER || 'observe_reader',
+    elasticsearchPassword: process.env.OBSERVE_AI_ELASTICSEARCH_PASSWORD || '',
+    phoenixUrl: address(process.env.OBSERVE_AI_PHOENIX_URL),
+    phoenixKey: process.env.OBSERVE_AI_PHOENIX_KEY || '',
+    // Read at each request: the stack writes it after this server has started.
+    phoenixKeyFile: process.env.OBSERVE_AI_PHOENIX_KEY_FILE || '',
+  },
 
   transcriptStats: {
     enabled: process.env.OBSERVE_AI_TRANSCRIPT_STATS !== '0',
