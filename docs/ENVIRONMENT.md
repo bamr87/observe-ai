@@ -102,8 +102,22 @@ Rarely user-set.
 | `OBSERVE_AI_URL` | `http://127.0.0.1:4990` | The server. |
 | `OBSERVE_AI_TOKEN`, `OBSERVE_AI_TOKEN_FILE` | *(needed)* | An `ingest` token. |
 | `OBSERVE_AI_READ_TOKEN`, `OBSERVE_AI_READ_TOKEN_FILE` | *(needed by the digest)* | A `viewer` token. |
+| `OBSERVE_AI_MEMBER_TOKEN`, `OBSERVE_AI_MEMBER_TOKEN_FILE` | *(needed by names)* | A `member` token. |
 | `DIGEST_MODEL` | *(needed by the digest)* | The model's name on the model server. |
 | `DIGEST_MODEL_URL` | `http://127.0.0.1:11434` | An Ollama server. In the stack: `http://host.docker.internal:11434`. |
 | `DIGEST_STATE` | `digest-state.json` | Where the digest keeps its place. |
 | `GROK_BOT_DIR` | `~/.grokbot` | Where Grok Bot keeps its files. |
 | `GROK_BOT_STATE` | `~/.observe-ai/grok-bot.json` | Where the collector keeps its place. |
+| `NAMES_KEY` | `observe` | The metadata key that names writes under. `--key` wins. |
+| `NAMES_STATE` | `~/.observe-ai/names` | The journal of names, for `--undo`, and the sessions it is done with. |
+| `PHOENIX_URL` | `http://127.0.0.1:4994` | Where evaluate finds Phoenix. |
+| `PHOENIX_API_KEY`, `PHOENIX_API_KEY_FILE` | *(needed in the stack)* | A Phoenix key, or `PHOENIX_ADMIN_SECRET`. |
+| `EVALUATE_PROJECT` | `default/claude-code` | The Phoenix project: `<tenant>/<service>`. |
+| `EVALUATE_WINDOW` | `24h` | How far back to read: hours or days, at most `30d`. |
+| `EVALUATE_MAX_SPANS` | `5000` | Read no more spans than this. |
+| `EVALUATE_IDENTIFIER` | `observe-ai` | Marks these verdicts. A run replaces those with the same identifier. |
+| `EVALUATE_CONTEXT_WINDOWS` | `{"*": 1000000}` | Context windows in tokens by model, as JSON. `*` is every other model. |
+| `EVALUATE_PRESSURE_HIGH`, `EVALUATE_PRESSURE_OVERFLOW` | `0.6`, `0.9` | The parts of the window from which pressure is high, and overflow. |
+| `EVALUATE_THRASH_COMPACTIONS` | `3` | This many compactions in a session are failing. |
+
+Each `EVALUATE_` setting has a flag of the same name, such as `--max-spans`, which wins. In the stack, `.env` passes on `EVALUATE_PROJECT` and `EVALUATE_CONTEXT_WINDOWS`; give the others as flags.

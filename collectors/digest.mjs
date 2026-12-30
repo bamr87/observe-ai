@@ -7,7 +7,7 @@
 // counted. When the model is away nothing is skipped: the place in each session
 // moves on only after a summary.
 import { pathToFileURL } from 'node:url'
-import { client, loadState, repeat, saveState, token } from './lib.mjs'
+import { client, clip, loadState, repeat, saveState, token } from './lib.mjs'
 
 const HOOK = 'SessionDigest'
 const WORK = new Set([
@@ -22,11 +22,6 @@ const BATCH = 25
 const MIN_NEW = 5
 /** How far back to look again, for events that arrived out of order. */
 const OVERLAP_MS = 60_000
-
-const clip = (text, max) => {
-  const flat = text.replace(/\s+/g, ' ').trim()
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
-}
 
 /** One line per event. The server has already masked what it stored. */
 export function describe(event) {

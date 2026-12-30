@@ -131,6 +131,36 @@ Set `DIGEST_MODEL` in `stack/.env` to a model that an Ollama server has, and `DI
 
 Prompts and commands go to that model, so use one that you run yourself. With rootless Podman a container often cannot reach a service on the host. If the digest's log shows `UND_ERR_CONNECT_TIMEOUT`, give it an address on your network.
 
+## Readable names
+
+The hooks file a session under its folder's name and call it `<branch>:<id>:claude`. `collectors/names.mjs` works out better names from what the server recorded: the repository as the project, the first prompt as the title, a task for each subagent, and the repository, pull requests and issues in the session's metadata. Run it on the machine where the agents work, because it asks git there. It is not for the container. It needs Node.js 24 and a `member` token.
+
+```bash
+export OBSERVE_AI_URL=https://observe.example.com
+export OBSERVE_AI_MEMBER_TOKEN_FILE=~/.config/observe-ai/member-token
+node collectors/names.mjs                    # a preview: nothing is written
+node collectors/names.mjs --apply --changed  # write; only sessions with something new
+node collectors/names.mjs --runs             # what it wrote before
+node collectors/names.mjs --undo <run>       # put a run back; add --apply to write
+```
+
+A name or project that a person chose is left alone. So is a session that is still running and has no name yet. `--parts` limits a run to `projects`, `titles`, `agents` or `metadata`, and adds `unassigned`, which files the sessions that have no project. `--window` reaches back `24h`, `7d`, `30d` or `all`. `--help` lists the rest.
+
+Titles hold words from prompts, so the journal in `~/.observe-ai/names` does too. It is readable by you only. A tenant that keeps no text gets no titles. Use one `NAMES_STATE` directory for each tenant.
+
+## Verdicts on traces
+
+`evaluate` reads the last day's Claude Code traces and writes a verdict onto each span and session in Phoenix: whether a tool call or a request failed, how full the context window was, how much came from the cache, and whether the session was healthy. These are plain rules, with no model. A second run replaces the first one's verdicts.
+
+```bash
+docker compose run --rm evaluate --project acme/claude-code --dry-run
+docker compose run --rm evaluate --project acme/claude-code
+```
+
+Models are taken to have a context window of 1,000,000 tokens. Set `EVALUATE_CONTEXT_WINDOWS` in `stack/.env` for smaller ones, for example `{"*": 200000, "qwen3-8b": 32768}`. `--help` lists the thresholds. Without the stack, run `node collectors/evaluate.mjs` with `PHOENIX_URL` and `PHOENIX_API_KEY`.
+
+Both commands run once and stop. Neither is on a schedule.
+
 ## Back up and restore
 
 ```bash

@@ -19,7 +19,7 @@ Tests and builds need Node.js 24. The stack needs Docker or Podman with Compose.
 
 ## Where things are
 
-`app/server/src/platform/` is access control: tenants, tokens, permissions, masking, retention. `app/server/src/routes/` is the API. `app/client/` is the React dashboard. `hooks/scripts/` runs on users' machines. `stack/` configures the stores. `collectors/` send and summarize events. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) goes further.
+`app/server/src/platform/` is access control: tenants, tokens, permissions, masking, retention. `app/server/src/routes/` is the API. `app/client/` is the React dashboard. `hooks/scripts/` runs on users' machines. `stack/` configures the stores. `collectors/` send and summarize events, name sessions and judge traces. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) goes further.
 
 ## Rules
 

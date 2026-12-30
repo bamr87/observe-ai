@@ -71,7 +71,7 @@ Open <http://localhost:4990>, sign in with that token and create a tenant. [docs
 | [`app/client/`](app/client) | The dashboard: React |
 | [`hooks/`](hooks), [`skills/`](skills) | What runs beside the agent, and the `/observe` commands |
 | [`stack/`](stack) | The compose file and the configuration of every store |
-| [`collectors/`](collectors) | Programs that send or summarize events: `digest`, `grok-bot` |
+| [`collectors/`](collectors) | Programs beside the server. `digest` and `grok-bot` send events, `names` gives sessions readable names, `evaluate` judges traces |
 | [`docs/`](docs) | [Operations](docs/OPERATIONS.md), [settings](docs/ENVIRONMENT.md), [security](SECURITY.md), [moving from Agents Observe](docs/MIGRATING.md), [development](docs/DEVELOPMENT.md), [decisions](docs/adr), [roadmap](docs/ROADMAP.md) |
 
 ## License

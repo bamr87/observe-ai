@@ -314,6 +314,19 @@ services:
       tokens: { condition: service_completed_successfully }
     profiles: [digest]
 
+  # ── Verdicts on the traces ────────────────────────────────────────────────
+  # Runs once, when you ask: docker compose run --rm evaluate
+  evaluate:
+    <<: *app
+    restart: 'no'
+    entrypoint: [node, /app/collectors/evaluate.mjs]
+    environment:
+      PHOENIX_URL: http://phoenix:6006
+      PHOENIX_API_KEY: ${PHOENIX_ADMIN_SECRET:?run ./init.sh first}
+      EVALUATE_PROJECT: ${EVALUATE_PROJECT:-}
+      EVALUATE_CONTEXT_WINDOWS: ${EVALUATE_CONTEXT_WINDOWS:-}
+    profiles: [evaluate]
+
 networks:
   default:
     name: ${OBSERVE_AI_NETWORK:-observe-ai}

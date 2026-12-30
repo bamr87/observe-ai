@@ -21,6 +21,8 @@ The first version of the fork. It starts from Agents Observe v0.9.12 and keeps i
 - `stack/`: OpenTelemetry Collector, Prometheus, Grafana, Elasticsearch, Logstash, Kibana, Filebeat and Phoenix in one compose file, each behind a password.
 - `/api/telemetry`: a tenant's own usage, metrics, logs and traces from those stores, with its ordinary token.
 - `collectors/`: session summaries by a local model, and Grok Bot activity.
+- `names`: readable projects, titles and subagent names, with a preview, a journal and an undo.
+- `evaluate`: verdicts on the traces in Phoenix, for tool calls, requests, context use and whole sessions.
 - Import from an Agents Observe database, and online backup.
 
 ### Fixes
