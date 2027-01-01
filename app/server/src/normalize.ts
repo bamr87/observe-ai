@@ -55,7 +55,11 @@ export function usageOf(source: string, p: Fields) {
 
 export function normalize(e: EventEnvelope) {
   const p = e.payload
-  if (e.hookName === 'AgentUsage' || e.hookName === 'CodexRequest') {
+  if (
+    e.hookName === 'AgentUsage' ||
+    e.hookName === 'CodexRequest' ||
+    (e.hookName === 'Inference' && p.usage)
+  ) {
     const usage = usageOf(e.agentClass, p)
     p.usage = usage
     p.token_accounting_kind = usage.token_accounting_kind

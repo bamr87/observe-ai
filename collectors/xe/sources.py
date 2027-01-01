@@ -2,15 +2,18 @@
 
 import json
 import os
-import re
+import sqlite3
 import subprocess
 import time
 import urllib.parse
 import uuid
+from datetime import datetime
+from http.client import HTTPException
 from pathlib import Path
 
 from grok_cloud import post
-from providers import HOME, ROOT, LEGACY, envelope, millis, read_db
+from inference import ACCESS, export_spans, inference, span
+from providers import HOME, LEGACY, ROOT, envelope, millis, read_db
 
 HUB = HOME / "bamr87"
 STATE = ROOT / "source-state.json"
@@ -159,12 +162,6 @@ def actions(state):
             state[sid] = status
 
 
-# Parse only the access log grammar. Never copy the line, client IP or request body.
-ACCESS = re.compile(
-    r'^(\S+) \[GIN\] [^|]+\|\s*(\d{3})\s*\|\s*([^ |]+)\s*\|[^|]+\|\s*POST\s+"(/(?:api/(?:chat|generate|embed|embeddings)|v1/(?:chat/completions|completions|responses|embeddings)))"$'
-)
-
-
 def ollama(state):
     since = state.get("since", "10m")
     cwd = subprocess.check_output(
@@ -177,39 +174,35 @@ def ollama(state):
         stderr=subprocess.STDOUT,
         timeout=20,
     )
+    spans = []
     for line in output.decode(errors="replace").splitlines():
+        # Advance through tagged requests and health checks too. A quiet
+        # direct endpoint must not cause the entire log to be reread.
+        stamp = line.partition(" ")[0]
+        if stamp == since:
+            continue
+        try:
+            datetime.fromisoformat(stamp)
+        except ValueError:
+            continue
+        state["since"] = stamp
         m = ACCESS.fullmatch(line)
         if not m:
             continue
         when, code, elapsed, path = m.groups()
-        if when == state.get("since"):
-            continue
-        ts = millis(when)
-        # One lane per day. Inference is separate from the digest's work hooks
-        # so reviewing a batch cannot itself enqueue another batch.
-        yield envelope(
-            "ollama",
-            key("ollama:" + when[:10]),
-            "ollama",
-            "Inference",
-            ts,
-            when,
-            {
-                "message": f"{path} · HTTP {code} · {elapsed}",
-                "context": {"path": path, "status": int(code), "latency": elapsed},
-            },
-            path="podman://ollama/logs",
-            cwd=cwd,
-            origin="container working directory",
-        )
-        state["since"] = when
+        event = inference(when, path, int(code), elapsed, when, cwd=cwd)
+        yield event
+        spans.append(span(event))
+    export_spans(spans)
 
 
 def poll():
+    import yaml
+
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
     for read, interval in (
         (grok_build, 30),
-        (ollama, 30),
+        (ollama, 5),
         (benchmarks, 600),
         (actions, 300),
     ):
@@ -218,7 +211,17 @@ def poll():
         checkpoint = dict(state.get(read.__name__, {}))
         try:
             post(read(checkpoint))
-        except Exception as exc:
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            RuntimeError,
+            sqlite3.Error,
+            subprocess.SubprocessError,
+            HTTPException,
+            yaml.YAMLError,
+        ) as exc:
             print(read.__name__, "retry", type(exc).__name__, flush=True)
             continue
         state[read.__name__] = checkpoint
@@ -232,4 +235,4 @@ if __name__ == "__main__":
     os.umask(0o077)
     while True:
         poll()
-        time.sleep(15)
+        time.sleep(5)

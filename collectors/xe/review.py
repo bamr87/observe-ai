@@ -48,6 +48,8 @@ def main():
         "podman",
         "exec",
         "-i",
+        "--env",
+        "OBSERVE_REVIEW_UNTIL",
         "observe-ai-review",
         "node",
         "--input-type=module",

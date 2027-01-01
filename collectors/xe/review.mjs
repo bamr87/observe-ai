@@ -7,7 +7,10 @@ import { unlinkSync } from 'node:fs'
 
 process.umask(0o077)
 const socket = '/dev/shm/observe-review.sock'
-const expires = Date.now() + 12 * 3600000
+// Resuming after an XE deployment can shorten the window, never extend it.
+const limit = Date.now() + 12 * 3600000
+const expires = Math.min(Number(process.env.OBSERVE_REVIEW_UNTIL || limit), limit)
+if (!Number.isFinite(expires) || expires <= Date.now()) process.exit(0)
 const db = new Database('/data/tenants/default/observe.db', { readonly: true })
 const rows = db.prepare(
   'SELECT e.id,e.session_id,e.agent_id,e.hook_name,e.timestamp,e.payload,a.agent_class FROM events e JOIN agents a ON a.id=e.agent_id WHERE e.id>? ORDER BY e.id',

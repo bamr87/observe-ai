@@ -1,3 +1,4 @@
+import { InferenceDetails, inferenceStatus } from './inference'
 import { Meter } from './meter'
 import { useEffect, useRef, useState } from 'react'
 import { useUIStore } from '@/stores/ui-store'
@@ -224,7 +225,19 @@ function withConversation(base: AgentClassRegistration): AgentClassRegistration 
         e.summary = 'Local approval and connection feed. Open a cloud session for the conversation.'
         e.payload = { ...e.payload, message: e.summary }
       }
-      if (post) {
+      if (e.hookName === 'Inference') {
+        const { failed, summary, details } = inferenceStatus(e)
+        e.label = failed ? 'Failed' : 'Inference'
+        if (failed) e.status = 'failed'
+        e.summary = summary
+        e.searchText +=
+          ' ' +
+          [summary, e.payload.prompt, e.payload.result, e.payload.error]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+        e.filters.primary.push(details.client ? String(details.client) : 'Access log')
+      } else if (post) {
         e.label = post.label
         e.labelTooltip = post.question
           ? 'Your prompt'
@@ -340,6 +353,14 @@ function withConversation(base: AgentClassRegistration): AgentClassRegistration 
       const note = <MaskNote events={related} />
       const more = <MoreDetails events={related} />
       const model = String(e.payload.model || '')
+      if (e.hookName === 'Inference')
+        return (
+          <>
+            {note}
+            <InferenceDetails event={e} />
+            {more}
+          </>
+        )
       if (post) {
         const title = post.question
           ? 'Your prompt'
@@ -505,6 +526,40 @@ export function ProviderSummary({
   if (!events.length) return null
   const name = nameOf(events[0], '')
   if (!name) return null
+  if (events[0].payload.source === 'ollama') {
+    let requests = 0,
+      failures = 0,
+      measured = 0,
+      input = 0,
+      output = 0
+    for (const e of events) {
+      if (e.hookName !== 'Inference') continue
+      requests++
+      if (inferenceStatus(e).failed) failures++
+      const usage = usageOf(e)
+      if (usage) {
+        measured++
+        input += usage.input
+        output += usage.output
+      }
+    }
+    return (
+      <div
+        data-provider="Ollama"
+        className="flex flex-wrap gap-x-3 text-xs text-muted-foreground py-1"
+      >
+        <strong className="text-foreground">Ollama</strong>
+        <span>{requests.toLocaleString()} requests</span>
+        <span>{failures.toLocaleString()} failed</span>
+        <span>{measured.toLocaleString()} with token counts</span>
+        {measured > 0 && (
+          <span>
+            {input.toLocaleString()} input · {output.toLocaleString()} output tokens
+          </span>
+        )}
+      </div>
+    )
+  }
   const local = localBot(events[0])
   const flag = events.some((e) => e.payload.flagged_fields) ? 'Flagged' : 'Masked'
   const masked = events.filter((e) => e.filters.primary.includes(flag)).length

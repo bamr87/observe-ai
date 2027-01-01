@@ -10,12 +10,12 @@ again; the completion event is the one the model reviews.
 
 from __future__ import annotations
 
-import json
 import http.client
-import subprocess
-import sys
+import json
 import re
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -47,7 +47,7 @@ WORK_HOOKS = (
 KINDS = {"tool", "file_read", "file_write", "command", "error", "prompt", "note"}
 SECRET = re.compile(
     r"(sk-ant-[A-Za-z0-9_\-]+|ghp_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|Bearer\s+\S+|xai-[A-Za-z0-9]+)",
-    re.I,
+    re.IGNORECASE,
 )
 
 LOCK = threading.Lock()
@@ -182,7 +182,7 @@ def event_card(row: sqlite3.Row, payload: dict) -> str:
 
 
 def parse_model_json(text: str) -> dict | None:
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
     text = re.sub(r"^```(?:json)?", "", text).strip()
     text = re.sub(r"```$", "", text).strip()
     start, end = text.find("{"), text.rfind("}")
@@ -195,7 +195,7 @@ def parse_model_json(text: str) -> dict | None:
     return parsed if isinstance(parsed, dict) else None
 
 
-def ask_model(session_summary: str, cards: str) -> dict | None:
+def ask_model(session_summary: str, cards: str, event_ids=()) -> dict | None:
     prompt = (
         "You are the processor for a local agent-observation stream. "
         "Read the events and reply with one JSON object only, no markdown.\n"
@@ -221,7 +221,10 @@ def ask_model(session_summary: str, cards: str) -> dict | None:
     req = urllib.request.Request(
         OLLAMA + "/api/generate",
         data=body,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "X-Observe-Digest-Events": ",".join(map(str, event_ids)),
+        },
     )
     try:
         with urllib.request.urlopen(req, timeout=90) as resp:
@@ -362,7 +365,9 @@ def process_one_batch(db: sqlite3.Connection) -> bool:
         "SELECT summary FROM sessions WHERE id=?", (rows[0]["session_id"],)
     ).fetchone()
     cards = "\n\n".join(event_card(row, json.loads(row["payload"])) for row in rows)
-    parsed = ask_model(prior["summary"] if prior else "", cards)
+    parsed = ask_model(
+        prior["summary"] if prior else "", cards, [r["id"] for r in rows]
+    )
     if not parsed:
         db.commit()
         return False
@@ -412,7 +417,7 @@ def loop(db: sqlite3.Connection) -> None:
                     refresh_pending(db)
                 time.sleep(2)
                 continue
-            parsed = ask_model(prior, cards)
+            parsed = ask_model(prior, cards, [r["id"] for r in rows])
             with LOCK:
                 if parsed:
                     store_batch(db, rows, parsed)

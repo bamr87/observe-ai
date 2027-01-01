@@ -69,3 +69,27 @@ test('reap idle sessions, ignore stale stops and reconcile late events without i
   expect(await db.getSessionRow('a')).toMatchObject({ stopped_at: null, parent_session_id: 'b' })
   db.close()
 })
+
+test('Ollama inference has local usage only when counters were supplied', () => {
+  const event = (payload: Record<string, unknown>) =>
+    normalize({
+      sessionId: 's',
+      agentId: 'a',
+      agentClass: 'ollama',
+      hookName: 'Inference',
+      payload,
+    })
+  expect(event({}).payload.usage).toBeUndefined()
+  expect(
+    event({
+      model: 'qwen3-8b-cc',
+      usage: { input_tokens: 23, output_tokens: 2 },
+      token_accounting_kind: 'local-gpu',
+    }).payload.usage,
+  ).toMatchObject({
+    total_tokens: 25,
+    provider: 'ollama',
+    cache_read_tokens: null,
+    token_accounting_kind: 'local-gpu',
+  })
+})
