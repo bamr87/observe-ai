@@ -71,6 +71,14 @@ The explorer includes up to 1,000 recently active sessions over 30 minutes to 90
 
 The interaction design draws on [Jaeger's search and trace navigation](https://github.com/jaegertracing/grafana-plugin/blob/main/docs/adr/0001-jaeger-ui-in-grafana.md) and [Grafana's heat map controls](https://github.com/grafana/grafana/blob/main/docs/sources/visualizations/panels-visualizations/visualizations/heatmap/index.md). The client reuses React, Zustand, TanStack Query, TanStack Virtual, Lucide and the existing SVG simulation.
 
+## Review sensitive data on XE
+
+During an active [local review](collectors/xe/README.md#temporary-sensitive-data-review), the sidebar badge counts **open high-priority groups**. The page retains the total flagged event count. Start with High priority and select Open. Search by event ID, tool, project, session, provider or detector reason. Select a heat map cell to narrow results by agent, project or tool.
+
+Repeated exact values share a group across sessions. The review also includes tool calls, individual events and summaries of likely benign rules when a value cannot be identified. A single event can contribute several findings. Priority cards can overlap in event counts. Choose an occurrence, then **Inspect original** to see the source text and jump to a highlighted match where available. Originals are excluded from the list and metadata search.
+
+Use **Reviewed**, **Confirmed**, **Dismissed** or **Remediated** to record a decision for the whole group. A newer occurrence reopens it. Marking a finding remediated does not revoke a key or edit the source. The exposure panel distinguishes exact matches in a saved event payload, observed local model activity and log download requests. It cannot establish external disclosure, credential validity or misuse.
+
 ## How it fits together
 
 ```text

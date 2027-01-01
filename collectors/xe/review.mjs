@@ -1,4 +1,5 @@
 // Executed in /app/server. No HTTP listener, durable originals or arbitrary file reads.
+import { reviewIndex } from '../collectors/xe/review-findings.mjs'
 import Database from 'better-sqlite3'
 import { createInterface } from 'node:readline'
 import { createServer } from 'node:net'
@@ -12,8 +13,11 @@ const limit = Date.now() + 12 * 3600000
 const expires = Math.min(Number(process.env.OBSERVE_REVIEW_UNTIL || limit), limit)
 if (!Number.isFinite(expires) || expires <= Date.now()) process.exit(0)
 const db = new Database('/data/tenants/default/observe.db', { readonly: true })
+const findings = reviewIndex('/data/tenants/default/review-decisions.json')
+let revision = 0
+const payloadById = db.prepare('SELECT payload FROM events WHERE id=?')
 const rows = db.prepare(
-  'SELECT e.id,e.session_id,e.agent_id,e.hook_name,e.timestamp,e.payload,a.agent_class FROM events e JOIN agents a ON a.id=e.agent_id WHERE e.id>? ORDER BY e.id',
+  'SELECT e.id,e.session_id,e.agent_id,e.hook_name,e.timestamp,e.payload,a.agent_class,p.name AS project FROM events e JOIN agents a ON a.id=e.agent_id LEFT JOIN sessions s ON s.id=e.session_id LEFT JOIN projects p ON p.id=s.project_id WHERE e.id>? ORDER BY e.id',
 )
 const index = new Map(),
   items = new Map(),
@@ -66,13 +70,16 @@ function update() {
     const entry = {
       id: r.id,
       session: r.session_id,
-      provider: r.agent_class,
+      provider: r.agent_class ?? 'Unknown',
+      project: r.project || 'Unassigned',
+      tool: typeof p.tool_name === 'string' ? p.tool_name.slice(0, 120) : '',
+      exportedAt: null,
       hook: r.hook_name,
       at: r.timestamp,
       fields,
       reasons: [
         ...new Set(
-          [...r.payload.matchAll(/\[redacted(?::([a-z-]+))?\]/gi)].map(
+          [...r.payload.matchAll(/\[redacted(?::([a-z -]{1,40}))?\]/gi)].map(
             (m) => m[1] || 'credential pattern',
           ),
         ),
@@ -80,7 +87,9 @@ function update() {
       found: [],
     }
     if (!entry.reasons.length) entry.reasons.push('collector precaution')
+    findings.classify(entry, p)
     items.set(r.id, entry)
+    revision++
     if (ref) {
       if (!index.has(ref)) index.set(ref, [])
       index.get(ref).push(entry)
@@ -106,7 +115,8 @@ function save(item, e) {
     if (e.incoming && /\[(redacted|output omitted|sensitive or binary content omitted)/i.test(text))
       continue
     if (blocked.test(text) || unavailable.test(text)) {
-      item.reasons = ['non-text or excluded private block']
+      if (!item.reasons.includes('non-text or excluded private block'))
+        item.reasons.push('non-text or excluded private block')
       continue
     }
     values[field] = value
@@ -115,6 +125,10 @@ function save(item, e) {
   if (values.prompt || values.last_assistant_message) {
     if (p.message && !blocked.test(p.message)) values.message = p.message
   }
+  const row = payloadById.get(item.id)
+  if (!row) return
+  findings.classify(item, JSON.parse(row.payload), values)
+  revision++
   originals.set(item.id, deflateRawSync(JSON.stringify(values), { level: 1 }))
   item.found = Object.keys(values)
   if (e.incoming) pending.add(item.id)
@@ -162,11 +176,36 @@ const server = createServer((connection) => {
       connection.end('{}')
       return
     }
+    if (request.decision) {
+      const { id, status, lastId } = request.decision
+      try {
+        const ok = findings.decide(items, id, status, lastId)
+        if (ok) revision++
+        connection.end(JSON.stringify({ ok }))
+      } catch {
+        connection.end(JSON.stringify({ ok: false }))
+      }
+      return
+    }
+    if (request.download) {
+      const at = Date.now()
+      for (const id of request.download) {
+        const e = items.get(id)
+        if (e) e.exportedAt = at
+      }
+      revision++
+      connection.end(JSON.stringify({ ok: true }))
+      return
+    }
     if (request.end) {
       connection.end('{}', stop)
       return
     }
+    const { urgent, groups } = findings.summary(items)
     const result = {
+      urgent,
+      groupCount: groups.size,
+      revision,
       expires,
       total: items.size,
       matched: originals.size,
@@ -178,16 +217,21 @@ const server = createServer((connection) => {
       for (const r of items.values()) {
         if (request.session ? request.session !== r.session : request.id !== r.id) continue
         const raw = originals.get(r.id)
+        const values = raw ? JSON.parse(inflateRawSync(raw)) : {}
+        const row = request.id && request.finding && raw ? payloadById.get(r.id) : null
         matches[r.id] = {
           fields: r.fields,
           reasons: r.reasons,
           at: r.at,
-          values: raw ? JSON.parse(inflateRawSync(raw)) : {},
+          values,
+          ranges: row
+            ? findings.ranges(r, JSON.parse(row.payload), values, request.finding)
+            : undefined,
         }
       }
       result.matches = matches
     } else if (request.list) {
-      result.entries = [...items.values()].sort((a, b) => b.at - a.at)
+      Object.assign(result, findings.list(items))
     }
     connection.end(JSON.stringify(result))
   })

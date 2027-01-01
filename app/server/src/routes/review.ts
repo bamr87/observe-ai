@@ -51,11 +51,43 @@ router.get('/review', async (c) => {
     session,
     id: id > 0 ? id : undefined,
     list: c.req.query('list') === '1',
+    finding: id > 0 && !session ? c.req.query('finding')?.slice(0, 36) : undefined,
   })
   return c.body(body ?? '{}', 200, {
     'Content-Type': 'application/json',
     'Cache-Control': 'no-store',
   })
+})
+// Only the same local viewer that can inspect originals can annotate findings.
+// No free text or raw values are accepted, including on export notices.
+router.post('/review/decision', async (c) => {
+  if (!localViewer(c)) return c.json({ ok: false }, 403)
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null)
+  const { id, status, lastId } = body ?? {}
+  if (
+    typeof id !== 'string' ||
+    !/^[-a-f0-9]{36}$/.test(id) ||
+    !Number.isSafeInteger(lastId) ||
+    typeof status !== 'string' ||
+    !['open', 'reviewed', 'confirmed', 'dismissed', 'remediated'].includes(status)
+  )
+    return c.json({ ok: false }, 400)
+  const result = await query({ decision: { id, status, lastId } })
+  if (!result || !JSON.parse(result).ok) return c.json({ ok: false }, 409)
+  return c.json({ ok: true })
+})
+router.post('/review/download', async (c) => {
+  if (!localViewer(c)) return c.json({ ok: false }, 403)
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null)
+  const ids = body?.ids
+  if (
+    !Array.isArray(ids) ||
+    ids.length > 2000 ||
+    !ids.every((id) => Number.isSafeInteger(id) && id > 0)
+  )
+    return c.json({ ok: false }, 400)
+  const result = await query({ download: ids })
+  return c.json({ ok: !!result })
 })
 router.post('/review/end', async (c) => {
   if (!localViewer(c)) return c.json({ active: false }, 403)
