@@ -122,7 +122,8 @@ function groupSessionsByDate(sessions: Session[], sortBy: 'activity' | 'created'
 }
 
 export function ProjectList({ collapsed }: ProjectListProps) {
-  const { data: projects } = useProjects()
+  const { data: allProjects } = useProjects()
+  const projects = allProjects?.filter((p) => p.sessionCount !== 0)
   const { selectedProjectId, setSelectedProject } = useUIStore()
   const previewProjectId = useUIStore((s) => s.previewProjectId)
 

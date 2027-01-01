@@ -1,3 +1,4 @@
+import { desktopAuth } from './desktop-auth'
 // app/server/src/app.ts
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
@@ -53,6 +54,7 @@ export function createApp(platform: Platform) {
   })
   app.route('/api', healthRouter(platform))
   app.route('/', loginRouter(platform))
+  app.route('/', desktopAuth(platform))
 
   // Everything below needs a credential. The gate reads the body, after it has
   // decided whom to let in.

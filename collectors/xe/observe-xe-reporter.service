@@ -1,0 +1,10 @@
+[Unit]
+Description=Observe AI local reporter
+After=network-online.target
+[Service]
+ExecStart=/usr/bin/python3 -B %h/.local/share/agents-observe/xe/reporter.py
+Restart=on-failure
+RestartSec=15
+UMask=0077
+[Install]
+WantedBy=default.target

@@ -36,6 +36,6 @@ export function takeCodeFromAddress(): string | null {
   if (!code) return null
   const view = params.get('view') ?? ''
   const target = view.startsWith('/') ? `#${view}` : ''
-  window.history.replaceState(null, '', window.location.pathname + target)
+  window.history.replaceState(null, '', window.location.pathname + window.location.search + target)
   return code
 }

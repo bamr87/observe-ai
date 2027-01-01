@@ -81,6 +81,7 @@ export interface ModelSpend {
 }
 export interface Totals {
   usage_available: true
+  token_accounting_kind: 'api-list-estimate' | 'unknown'
   /** Cache reads and writes included. */
   input_tokens: number
   output_tokens: number
@@ -118,6 +119,7 @@ export function digestOf(stats: TranscriptStatsV2, content: ContentMode): Digest
   return {
     totals: {
       usage_available: true,
+      token_accounting_kind: summary.costTotalCents == null ? 'unknown' : 'api-list-estimate',
       input_tokens: summary.inputTotal,
       output_tokens: summary.outputTotal,
       total_tokens: summary.inputTotal + summary.outputTotal,
@@ -161,6 +163,7 @@ export const totalsOf = (t: Transcript) =>
     ? t.totals
     : {
         usage_available: false as const,
+        token_accounting_kind: 'unknown' as const,
         reason: t.reason,
         input_tokens: null,
         output_tokens: null,

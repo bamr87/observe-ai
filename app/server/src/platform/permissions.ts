@@ -70,6 +70,7 @@ const rule = (method: string, path: RegExp, permission: Permission, tenant = tru
 
 const RULES: Rule[] = [
   // Session of the caller itself
+  // Login and its same-origin desktop approval challenge run before this gate.
   rule('GET', /^\/api\/auth\/me$/, 'self', false),
   rule('POST', /^\/api\/auth\/logout$/, 'self', false),
   rule('POST', /^\/api\/auth\/code$/, 'self', false),

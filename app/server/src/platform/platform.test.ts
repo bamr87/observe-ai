@@ -84,6 +84,7 @@ describe('no route is open by accident', () => {
     '/readyz',
     '/api/health',
     '/api/auth/login',
+    '/api/auth/desktop', // same-origin challenge, requires approval on the desktop
     '/api/auth/proof',
   ])
   const routes = () =>

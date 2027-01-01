@@ -200,6 +200,8 @@ function rowOf(scope: Scope, session: Session, fold: Fold) {
     agent_classes: session.agentClasses,
     runtime: runtimeOf(session),
     cwd: session.cwd,
+    work_context_id: metadata.work_context_id ?? session.projectSlug,
+    parent_session_id: metadata.parent_session_id ?? null,
     branch: branchOf(metadata),
     worktree: worktreeOf(session.cwd),
     model: fold.model,
@@ -230,12 +232,20 @@ type SessionFacts = ReturnType<typeof rowOf>
 function withUsage<T extends SessionFacts>(row: T, transcript: Transcript) {
   if (!isRead(transcript)) {
     const { reason } = transcript
-    return { ...row, usage_available: false, tokens: null, cost_usd: null, usage_reason: reason }
+    return {
+      ...row,
+      usage_available: false,
+      token_accounting_kind: 'unknown',
+      tokens: null,
+      cost_usd: null,
+      usage_reason: reason,
+    }
   }
   const { totals } = transcript
   return {
     ...row,
     usage_available: true,
+    token_accounting_kind: totals.token_accounting_kind,
     tokens: totals.total_tokens,
     cost_usd: totals.cost_usd,
     input_tokens: totals.input_tokens,

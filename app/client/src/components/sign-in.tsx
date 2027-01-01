@@ -1,11 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { signIn } from '@/lib/session'
+import { signIn, whoAmI } from '@/lib/session'
 import type { Me } from '@/lib/tenant'
 
 interface SignInProps {
-  /** Why the page is asking, when it is not simply the first visit. */
   notice?: string
   onSignedIn: (me: Me) => void
 }
@@ -14,55 +13,135 @@ export function SignIn({ notice, onSignedIn }: SignInProps) {
   const [token, setToken] = useState('')
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
+  const [number, setNumber] = useState('')
+  const local = ['127.0.0.1:4990', 'localhost:4990'].includes(window.location.host)
+
+  useEffect(() => {
+    // The launcher may have signed this profile in from another tab.
+    const check = () => {
+      if (!busy)
+        void whoAmI()
+          .then((me) => {
+            if (me) onSignedIn(me)
+          })
+          .catch(() => {
+            setError('Could not reach Observe AI. Reload this tab to retry.')
+          })
+    }
+    window.addEventListener('focus', check)
+    return () => window.removeEventListener('focus', check)
+  }, [busy, onSignedIn])
+
+  async function login(credential: { token: string } | { code: string }) {
+    const result = await signIn(credential)
+    if (!result.me) throw new Error(result.error)
+    const me = await whoAmI()
+    if (!me)
+      throw new Error(
+        'This browser blocked the session cookie. Open this address in a regular browser tab on the Deck.',
+      )
+    onSignedIn(me)
+  }
+
+  async function requestAccess() {
+    setBusy(true)
+    setError(undefined)
+    const value = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0')
+    setNumber(value)
+    try {
+      const res = await fetch('/api/auth/desktop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Observe-Approval': 'viewer' },
+        body: JSON.stringify({ number: value }),
+        signal: AbortSignal.timeout(80000),
+      })
+      const reply = await res.json()
+      if (!res.ok || !reply.code)
+        throw new Error(reply.error || 'The Deck could not confirm this sign-in.')
+      await login({ code: reply.code })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sign-in failed. Try again.')
+    } finally {
+      setNumber('')
+      setBusy(false)
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
-    const result = await signIn({ token: token.trim() })
-    setBusy(false)
-    if (result.me) onSignedIn(result.me)
-    else setError(result.error)
+    setError(undefined)
+    try {
+      await login({ token: token.trim() })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sign-in failed.')
+    } finally {
+      setToken('')
+      setBusy(false)
+    }
   }
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-5">
+      <section className="w-full max-w-sm space-y-5">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <img alt="" width="24" height="24" src="/favicon.svg" />
+          Observe AI
+        </div>
         <div>
-          <h1 className="text-xl font-semibold">Sign in to Observe AI</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {notice ?? 'Use the API token your administrator gave you.'}
+          <h1 className="text-xl font-semibold">
+            {number ? 'Confirm on the Deck' : 'Open your agent dashboard'}
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
+            {number
+              ? 'Check that the desktop prompt shows the same number, then select Allow viewer.'
+              : (notice ??
+                (local
+                  ? 'Approve this browser on the Deck for 12 hours of read-only access to local conversations.'
+                  : 'Sign in with your Observe AI credentials.'))}
           </p>
         </div>
-        <div className="space-y-1.5">
-          <label htmlFor="token" className="text-sm font-medium">
-            API token
-          </label>
-          <Input
-            id="token"
-            type="password"
-            autoFocus
-            autoComplete="current-password"
-            spellCheck={false}
-            placeholder="oai_…"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            aria-invalid={!!error}
-            aria-describedby={error ? 'sign-in-error' : undefined}
-          />
-          {error && (
-            <p id="sign-in-error" role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-        </div>
-        <Button type="submit" className="w-full" disabled={busy || !token.trim()}>
-          {busy ? 'Signing in…' : 'Sign in'}
-        </Button>
-        <p className="border-t pt-4 text-sm text-muted-foreground">
-          Running it on your own machine? Type <code className="text-foreground">/observe</code> in
-          Claude Code to open this page already signed in.
-        </p>
-      </form>
+        {local &&
+          (number ? (
+            <div
+              role="status"
+              className="py-5 text-center text-3xl tracking-widest font-mono bg-muted rounded-md"
+            >
+              {number}
+            </div>
+          ) : (
+            <Button type="button" className="w-full" onClick={requestAccess} disabled={busy}>
+              Sign in with Deck
+            </Button>
+          ))}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <details open={!local} className="border-t pt-4">
+          <summary className="cursor-pointer text-sm text-muted-foreground">
+            Other sign-in options
+          </summary>
+          <form onSubmit={submit} className="mt-3 space-y-3">
+            <label htmlFor="token" className="text-sm">
+              Observe AI token
+            </label>
+            <Input
+              id="token"
+              type="password"
+              autoComplete="current-password"
+              spellCheck={false}
+              placeholder="oai_…"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+            />
+            <Button type="submit" className="w-full" disabled={busy || !token.trim()}>
+              Sign in with token
+            </Button>
+          </form>
+        </details>
+      </section>
     </main>
   )
 }

@@ -233,6 +233,11 @@ export class SqliteAdapter implements EventStore {
     const sessionColsAfter = this.db.prepare("PRAGMA table_info('sessions')").all() as {
       name: string
     }[]
+    for (const field of ['parent_session_id', 'work_context_id']) {
+      if (!sessionColsAfter.some((c) => c.name === field)) {
+        this.db.exec('ALTER TABLE sessions ADD COLUMN ' + field + ' TEXT')
+      }
+    }
     if (!sessionColsAfter.some((c) => c.name === 'pending_notification_count')) {
       this.db.exec(
         'ALTER TABLE sessions ADD COLUMN pending_notification_count INTEGER NOT NULL DEFAULT 0',
@@ -687,12 +692,14 @@ export class SqliteAdapter implements EventStore {
     this.db
       .prepare(
         `
-      INSERT INTO sessions (id, project_id, slug, started_at, transcript_path, start_cwd, metadata, last_activity, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO sessions (id, project_id, slug, started_at, transcript_path, start_cwd, metadata, last_activity, created_at, updated_at, parent_session_id, work_context_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         slug = COALESCE(excluded.slug, sessions.slug),
         transcript_path = COALESCE(excluded.transcript_path, sessions.transcript_path),
         start_cwd = COALESCE(sessions.start_cwd, excluded.start_cwd),
+        parent_session_id = COALESCE(sessions.parent_session_id, excluded.parent_session_id),
+        work_context_id = COALESCE(sessions.work_context_id, excluded.work_context_id),
         metadata = CASE
           WHEN excluded.metadata IS NULL THEN sessions.metadata
           WHEN sessions.metadata IS NULL THEN excluded.metadata
@@ -713,6 +720,10 @@ export class SqliteAdapter implements EventStore {
         timestamp,
         now,
         now,
+        typeof metadata?.parent_session_id === 'string' && metadata.parent_session_id !== id
+          ? metadata.parent_session_id
+          : null,
+        typeof metadata?.work_context_id === 'string' ? metadata.work_context_id : null,
         now,
       )
   }
@@ -811,10 +822,22 @@ export class SqliteAdapter implements EventStore {
       .run(Date.now(), sessionId)
   }
 
+  reconcileSessions(now = Date.now()) {
+    this.db.exec('UPDATE sessions SET stopped_at=NULL WHERE stopped_at < last_activity')
+    return this.db
+      .prepare(
+        `UPDATE sessions SET stopped_at=COALESCE(last_activity,started_at)
+      WHERE stopped_at IS NULL AND COALESCE(last_activity,started_at) < ?`,
+      )
+      .run(now - 7 * 86400000).changes
+  }
+
   async stopSession(sessionId: string, timestamp: number): Promise<void> {
     this.db
-      .prepare('UPDATE sessions SET stopped_at = ?, updated_at = ? WHERE id = ?')
-      .run(timestamp, Date.now(), sessionId)
+      .prepare(
+        'UPDATE sessions SET stopped_at = ?, updated_at = ? WHERE id = ? AND COALESCE(last_activity,0)<=? AND COALESCE(stopped_at,0)<=?',
+      )
+      .run(timestamp, Date.now(), sessionId, timestamp, timestamp)
   }
 
   async touchSessionActivity(sessionId: string, timestamp: number): Promise<void> {

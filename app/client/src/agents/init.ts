@@ -4,3 +4,6 @@ import './default/index'
 import './claude-code'
 import './codex/index'
 import './hermes'
+
+import { registerProviders } from './codex/conversation'
+registerProviders()

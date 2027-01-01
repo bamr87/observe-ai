@@ -1,3 +1,4 @@
+import { useConversationLink, ProviderSummary } from '@/agents/codex/conversation'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import { useUIStore } from '@/stores/ui-store'
 import { useFilterStore } from '@/stores/filter-store'
@@ -38,6 +39,7 @@ export function EventFilterBar() {
   }
 
   const { events: enrichedEvents } = useProcessedEvents()
+  useConversationLink(enrichedEvents)
 
   // Only consider displayed events for filter state
   const displayedEvents = useMemo(
@@ -179,6 +181,7 @@ export function EventFilterBar() {
       }}
     >
       {/* Row 1: Static category filters + search */}
+      <ProviderSummary events={agentFilteredEvents} allEvents={enrichedEvents} />
       <div className="flex items-center gap-2">
         <div className="flex items-center gap-1 flex-wrap">
           <span className="text-xs text-muted-foreground">Filters:</span>

@@ -1,3 +1,4 @@
+import { canonicalEvents } from './codex/meter'
 // Shared event processing context.
 // Ensures a single EventStore processes events once, shared by
 // event-stream, activity-timeline, and any other consumers.
@@ -60,7 +61,11 @@ export function EventProcessingProvider({
       }
     }
 
-    const enriched = store.process(rawEvents, dedupEnabled, pinnedFiltersRef.current ?? [])
+    const enriched = store.process(
+      canonicalEvents(rawEvents),
+      dedupEnabled,
+      pinnedFiltersRef.current ?? [],
+    )
 
     return {
       events: enriched,

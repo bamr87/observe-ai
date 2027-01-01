@@ -150,3 +150,19 @@ describe('MainPanel routing', () => {
     expect(screen.queryByTestId('project-page')).not.toBeInTheDocument()
   })
 })
+it.each(['insights', 'telemetry'] as const)('opens the %s route', async (page) => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ available: true, events: 3, series_total: 1 })),
+  )
+  try {
+    act(() => useUIStore.setState({ observationPage: page }))
+    renderWithProviders(<MainPanel />)
+    expect(
+      await screen.findByText(page === 'insights' ? 'Last 24 hours' : 'Phoenix'),
+    ).toBeInTheDocument()
+  } finally {
+    act(() => useUIStore.setState({ observationPage: null }))
+    vi.unstubAllGlobals()
+  }
+})

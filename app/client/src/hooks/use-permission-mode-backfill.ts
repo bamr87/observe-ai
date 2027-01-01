@@ -1,3 +1,4 @@
+import { may } from '@/lib/tenant'
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api-client'
@@ -21,7 +22,7 @@ export function usePermissionModeBackfill(
   const backfilledRef = useRef(new Set<string>())
 
   useEffect(() => {
-    if (!session || !events || events.length === 0) return
+    if (!may('write') || !session || !events || events.length === 0) return
 
     // Already has permission_mode in metadata
     const meta = session.metadata

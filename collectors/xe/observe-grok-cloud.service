@@ -1,0 +1,15 @@
+[Unit]
+Description=Import visible Grok Bot cloud conversations into the private Observe AI dashboard
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -B %h/.local/share/agents-observe/xe/grok_cloud.py --live
+UMask=0077
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=60
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

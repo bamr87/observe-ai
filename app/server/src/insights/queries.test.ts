@@ -237,6 +237,7 @@ describe('one session', () => {
     const doc = await detail(MAC, 'usage,subagents')
     expect(doc.usage).toEqual({
       usage_available: false,
+      token_accounting_kind: 'unknown',
       reason: 'transcript file not found',
       input_tokens: null,
       output_tokens: null,

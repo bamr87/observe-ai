@@ -8,15 +8,23 @@ import { ScopeBar } from './scope-bar'
 import { EventFilterBar } from './event-filter-bar'
 import { ActivityTimeline } from '@/components/timeline/activity-timeline'
 import { EventStream } from '@/components/event-stream/event-stream'
+import { Observability } from './observability'
 import { HomePage } from './home-page'
 import { ProjectPage } from './project-page'
 import { MachinesPage } from '@/components/machines/machines-page'
 import { useRegionShortcuts } from '@/hooks/use-region-shortcuts'
 
 export function MainPanel() {
-  const { selectedProjectId, selectedProjectSlug, selectedSessionId, routeError, machinesPage } =
-    useUIStore()
+  const {
+    selectedProjectId,
+    selectedProjectSlug,
+    selectedSessionId,
+    routeError,
+    machinesPage,
+    observationPage,
+  } = useUIStore()
 
+  if (observationPage) return <Observability page={observationPage} />
   if (machinesPage !== null) return <MachinesPage key={machinesPage} name={machinesPage} />
 
   // A session route renders as soon as we know the session id — even with no
