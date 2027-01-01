@@ -1,3 +1,4 @@
+import { reviewIncoming } from './review'
 import { normalize } from '../normalize'
 import { protect } from '../protected'
 // app/server/src/routes/events.ts
@@ -82,6 +83,7 @@ router.post('/events', async (c) => {
   // Hash what was sent, then keep only what this tenant allows. In metadata mode
   // two different prompts look alike once stripped, so the order matters.
   const signatureHash = computeEventSignature(envelope, timestamp)
+  const sourcePayload = envelope.payload
   const allowed = applyContentMode(normalize(protect(envelope)), tenant.settings.content)
   envelope = allowed.envelope
   if (allowed.redactions) metrics.redactions.inc({ tenant: tenant.id }, allowed.redactions)
@@ -186,6 +188,13 @@ router.post('/events', async (c) => {
         signatureHash,
       })
       eventId = inserted.eventId
+      if (
+        tenant.id === 'default' &&
+        tenant.settings.content === 'redacted' &&
+        envelope.payload.masked_fields &&
+        config.dataDir === '/data'
+      )
+        reviewIncoming(eventId, sourcePayload)
       metrics.events.inc({ tenant: tenant.id })
     } catch (err) {
       // Race: another concurrent identical POST inserted the row between

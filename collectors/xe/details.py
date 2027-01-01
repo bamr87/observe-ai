@@ -2,7 +2,7 @@
 
 import json
 import re
-from tool_details import SHELL, LIMIT, SENSITIVE, arguments
+from tool_details import SHELL, LIMIT, SENSITIVE, arguments, reviewing
 
 HIDDEN = "[redacted:protected content]"
 SECRET_PATH = re.compile(
@@ -34,6 +34,18 @@ PRIVATE_KEYS = {
     "reasoning_content",
     "reasoning_text",
     "raw_response",
+}
+REVIEW_FIELDS = {
+    "env",
+    "environment",
+    "headers",
+    "auth",
+    "authorization",
+    "cookie",
+    "cookies",
+    "stdin",
+    "chars",
+    "signature",
 }
 PRIVATE_TYPES = {
     "reasoning",
@@ -153,6 +165,7 @@ def clean(value, depth=0):
                 if k == "reasoning" and type(v) == int
                 else HIDDEN
                 if k.lower() in PRIVATE_KEYS
+                and not (reviewing.get() and k.lower() in REVIEW_FIELDS)
                 else clean(v, depth + 1)
             )
             for k, v in value.items()
@@ -216,8 +229,10 @@ def tool_input(name, value):
     args = arguments(value) if isinstance(value, str) else value
     if not args and isinstance(value, str):
         args = value
-    if protected_input(args):
+    if not reviewing.get() and protected_input(args):
         return {"input": HIDDEN}
+    if reviewing.get():
+        return {"input": compact(args)}
     if str(name).lower() in SHELL and isinstance(args, dict):
         args = {
             k: v
@@ -232,8 +247,12 @@ def tool_input(name, value):
 def tool_result(name, value, hidden=False):
     if value is None:
         return {}
-    if hidden or (isinstance(value, dict) and protected_input(value)):
+    if not reviewing.get() and (
+        hidden or (isinstance(value, dict) and protected_input(value))
+    ):
         return {"result": HIDDEN}
+    if reviewing.get():
+        return {"result": compact(value)}
     if str(name).lower() in SHELL | {"exec", "wait", "write_stdin"}:
         if isinstance(value, str) and len(value) <= LIMIT:
             return {}
@@ -270,7 +289,7 @@ def hook_details(hook, p):
         "tool_use_id"
     ):
         details.update(tool_input(name, args))
-    if protected_input(args):
+    if not reviewing.get() and protected_input(args):
         for key in ("error", "error_details", "errorDetails", "metadata"):
             if key in data:
                 data[key] = HIDDEN

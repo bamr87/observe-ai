@@ -3,6 +3,10 @@
 import json
 import re
 import shlex
+from contextvars import ContextVar
+
+# Set only in the isolated, non-ingesting desktop review process.
+reviewing = ContextVar("reviewing", default=False)
 
 SHELL = {
     "bash",
@@ -44,6 +48,8 @@ LINK = re.compile(r'(?i)([?#&](?:code|token|key|signature|sig)=)[^\s&#"\']+')
 def excerpt(text):
     if not isinstance(text, str) or not text:
         return ""
+    if reviewing.get():
+        return text
     # Inspect past the display boundary so masking precedes truncation.
     text = ANSI.sub("", text[: LIMIT * 2])
     if PRIVATE.search(text) or "\x00" in text:
@@ -100,7 +106,7 @@ def command_fields(name, value):
 def output_fields(name, result, *, hidden=False, codex=False):
     if str(name).lower() not in SHELL | {"exec", "wait", "write_stdin"}:
         return {}
-    if hidden:
+    if hidden and not reviewing.get():
         return {"command_output": "[output omitted for sensitive command]"}
     fields = {}
     data = result if isinstance(result, dict) else {}

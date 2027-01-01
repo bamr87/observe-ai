@@ -112,6 +112,7 @@ function parseMachines(): string | null {
 }
 
 function observationPage() {
+  if (window.location.hash === '#/~review') return 'review' as const
   if (window.location.hash === '#/~insights') return 'insights' as const
   if (window.location.hash === '#/~telemetry') return 'telemetry' as const
   return null
@@ -191,7 +192,7 @@ const DEFAULT_FILTER_STATE: SessionFilterState = {
 
 interface UIState {
   /** The machine on screen, '' for the list of machines, null for any other page. */
-  observationPage: 'insights' | 'telemetry' | null
+  observationPage: 'insights' | 'telemetry' | 'review' | null
   machinesPage: string | null
   openMachines: (name: string) => void
 

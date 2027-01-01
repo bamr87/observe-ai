@@ -139,7 +139,11 @@ function marked(events: EnrichedEvent[]) {
   return [
     ...new Set(
       events.flatMap((e) =>
-        Array.isArray(e.payload.masked_fields) ? e.payload.masked_fields.map(String) : [],
+        Array.isArray(e.payload.flagged_fields)
+          ? e.payload.flagged_fields.map(String)
+          : Array.isArray(e.payload.masked_fields)
+            ? e.payload.masked_fields.map(String)
+            : [],
       ),
     ),
   ]
@@ -159,14 +163,27 @@ function detailText(value: unknown) {
   if (typeof value === 'string') return value
   return JSON.stringify(value, null, 2)
 }
-function MaskNote({ fields }: { fields: string[] }) {
+function MaskNote({ events }: { events: EnrichedEvent[] }) {
+  const fields = marked(events)
+  const visible = events.some((e) => e.payload.flagged_fields)
+  const missing = events.flatMap((e) =>
+    Array.isArray(e.payload.unavailable_fields) ? e.payload.unavailable_fields : [],
+  )
+  const reasons = [
+    ...new Set(
+      events.flatMap((e) => (Array.isArray(e.payload.flag_reasons) ? e.payload.flag_reasons : [])),
+    ),
+  ]
   if (!fields.length) return null
   return (
     <div
       role="note"
       className="mx-3 my-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
     >
-      <strong>Masked</strong> · {fields.map((x) => x.replaceAll('_', ' ')).join(', ')}
+      <strong>{visible ? 'Flagged' : 'Masked'}</strong> ·{' '}
+      {fields.map((x) => x.replaceAll('_', ' ')).join(', ')}
+      {reasons.length > 0 && <div>{reasons.join(', ')}</div>}
+      {missing.length > 0 && <div>Original unavailable · {missing.join(', ')}</div>}
     </div>
   )
 }
@@ -282,26 +299,27 @@ function withConversation(base: AgentClassRegistration): AgentClassRegistration 
       }
       const peers = groupFor(e, e.groupId ? ctx.getGroupedEvents(e.groupId) : [])
       if (marked(peers).length) {
+        const label = peers.some((p) => p.payload.flagged_fields) ? 'Flagged' : 'Masked'
         for (const peer of peers) {
           const filters = {
             ...peer.filters,
-            primary: [...new Set([...peer.filters.primary, 'Masked'])],
+            primary: [...new Set([...peer.filters.primary, label])],
           }
           if (peer === e) e.filters = filters
           else ctx.updateEvent(peer.id, { filters })
         }
-        e.searchText += ' masked'
+        e.searchText += ' ' + label.toLowerCase()
       }
       return result
     },
     RowSummary(props) {
       const e = props.event
-      const masked = e.filters.primary.includes('Masked')
+      const masked = e.filters.primary.find((f) => f === 'Flagged' || f === 'Masked')
       return (
         <>
           {masked && (
             <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300">
-              Masked
+              {masked}
             </span>
           )}
           {!textOf(e, displayName) &&
@@ -319,7 +337,7 @@ function withConversation(base: AgentClassRegistration): AgentClassRegistration 
       const e = props.event
       const post = textOf(e, displayName)
       const related = groupFor(e, e.groupId ? props.dataApi.getGroupedEvents(e.groupId) : [])
-      const note = <MaskNote fields={marked(related)} />
+      const note = <MaskNote events={related} />
       const more = <MoreDetails events={related} />
       const model = String(e.payload.model || '')
       if (post) {
@@ -488,7 +506,8 @@ export function ProviderSummary({
   const name = nameOf(events[0], '')
   if (!name) return null
   const local = localBot(events[0])
-  const masked = events.filter((e) => e.filters.primary.includes('Masked')).length
+  const flag = events.some((e) => e.payload.flagged_fields) ? 'Flagged' : 'Masked'
+  const masked = events.filter((e) => e.filters.primary.includes(flag)).length
   let prompts = 0,
     replies = 0,
     tools = 0,
@@ -540,7 +559,7 @@ export function ProviderSummary({
       </span>
       {masked > 0 && (
         <span className="font-medium text-amber-800 dark:text-amber-300">
-          {masked.toLocaleString()} masked rows
+          {masked.toLocaleString()} {flag.toLowerCase()} rows
         </span>
       )}
       {events.some((e) => e.hookName === 'CodexRequest') ? (

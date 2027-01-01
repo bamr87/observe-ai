@@ -8,6 +8,7 @@ import { ScopeBar } from './scope-bar'
 import { EventFilterBar } from './event-filter-bar'
 import { ActivityTimeline } from '@/components/timeline/activity-timeline'
 import { EventStream } from '@/components/event-stream/event-stream'
+import { ReviewPage } from './review'
 import { Observability } from './observability'
 import { HomePage } from './home-page'
 import { ProjectPage } from './project-page'
@@ -24,6 +25,7 @@ export function MainPanel() {
     observationPage,
   } = useUIStore()
 
+  if (observationPage === 'review') return <ReviewPage />
   if (observationPage) return <Observability page={observationPage} />
   if (machinesPage !== null) return <MachinesPage key={machinesPage} name={machinesPage} />
 

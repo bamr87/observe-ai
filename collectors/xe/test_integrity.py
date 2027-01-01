@@ -54,3 +54,28 @@ class IntegrityTests(unittest.TestCase):
         line = '2027-01-01T00:00:00Z [GIN] 2027/01/01 - 00:00:00 | 200 | 12ms | local | POST "/api/chat"'
         self.assertTrue(ACCESS.fullmatch(line))
         self.assertFalse(ACCESS.fullmatch(line + " body"))
+
+    def test_review_only_replays_public_text(self):
+        from tool_details import reviewing, excerpt, output_fields
+        from details import tool_input, tool_result, HIDDEN
+
+        sample = "password=privateFixture123"
+        self.assertNotIn("privateFixture123", excerpt(sample))
+        setting = reviewing.set(True)
+        try:
+            self.assertEqual(excerpt(sample), sample)
+            self.assertEqual(
+                tool_input("Read", {"path": ".env"})["input"]["path"], ".env"
+            )
+            self.assertEqual(
+                output_fields("bash", sample, hidden=True)["command_output"], sample
+            )
+            self.assertEqual(
+                tool_result("read", {"type": "thinking", "text": "private"}, True)[
+                    "result"
+                ],
+                HIDDEN,
+            )
+        finally:
+            reviewing.reset(setting)
+        self.assertNotIn("privateFixture123", excerpt(sample))

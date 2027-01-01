@@ -27,6 +27,7 @@ import transcriptStatsRouter from './routes/transcript-stats'
 import modelsRouter from './routes/models'
 import machinesRouter from './machines/routes'
 import telemetryRouter from './telemetry/routes'
+import reviewRouter from './routes/review'
 import insightsRouter from './routes/insights'
 
 export function createApp(platform: Platform) {
@@ -73,6 +74,7 @@ export function createApp(platform: Platform) {
     })
   })
   app.route('/api', adminRouter(platform))
+  app.route('/api', reviewRouter)
   app.route('/api', eventsRouter)
   app.route('/api', projectsRouter)
   app.route('/api', sessionsRouter)

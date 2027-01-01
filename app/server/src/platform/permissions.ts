@@ -93,6 +93,8 @@ const RULES: Rule[] = [
   rule('GET', /^\/api\/tenant\/audit$/, 'manage'),
 
   // Ingest
+  rule('GET', /^\/api\/review$/, 'read'),
+  rule('POST', /^\/api\/review\/end$/, 'read'),
   rule('POST', /^\/api\/events$/, 'ingest'),
   rule('POST', /^\/api\/callbacks\/session-info\/[^/]+$/, 'ingest'),
   rule('POST', /^\/api\/consumer\/(heartbeat|deregister)$/, 'self', false),

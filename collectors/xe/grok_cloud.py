@@ -1,6 +1,7 @@
 """Read Grok Bot cloud agent transcripts via the installed, signed-in Grok CLI."""
 
 from pathlib import Path
+from tool_details import reviewing
 from collections import Counter
 import json
 import os
@@ -157,7 +158,7 @@ def transcript(agent, conversation):
                 if name in ("run_terminal_cmd", "run_command", "bash")
                 else {}
             )
-            hidden = restricted(args) or sensitive(cmd)
+            hidden = not reviewing.get() and (restricted(args) or sensitive(cmd))
             info = {"input": HIDDEN if hidden else compact(args)} if args else {}
             yield emit("PreToolUse", start, cid, **attrs, **info, **cmd)
             result = call.get("result") or {}
@@ -170,7 +171,7 @@ def transcript(agent, conversation):
             )
             if call.get("error"):
                 body["error"] = call["error"]
-            hidden = hidden or restricted(body)
+            hidden = not reviewing.get() and (hidden or restricted(body))
             inner = next(iter(body.values())) if len(body) == 1 else body
             out = output_fields("bash", inner, hidden=hidden) if cmd and body else {}
             fields = {"result": HIDDEN if hidden else compact(body)} if body else {}

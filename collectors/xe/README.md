@@ -10,7 +10,7 @@ From the clean review tag, build and deploy with the commands below. The deploy 
 
 ```sh
 tag=$(git describe --tags --exact-match HEAD)
-podman build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -t "localhost/observe-ai:$tag" .
+podman build --format docker --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -t "localhost/observe-ai:$tag" .
 bash collectors/xe/deploy.sh
 ```
 
@@ -23,6 +23,16 @@ For rollback stop the XE user services and the new review container. Keep a back
 - A transcript reference may identify a JSONL file, native database, benchmark record, cloud conversation URI, run URL or container log. Check session metadata for the working directory source. Tool path inference is labeled. The importer leaves missing evidence empty. Work context groups sessions by canonical project. Only explicit native parent references populate the separate parent column.
 - For model requests input includes cache reads. Output is separate. Use the Codex request inspector to see visible prompts, tools and reported cache counts. Repeated context can contribute input on many requests. Provider counters cannot identify the precise token count of each visible snippet. Do not add the legacy usage stream to request records. Missing cache and price data stay unknown. Transcript estimates use the API list price when available. XE leaves transcript parsing off.
 - The digest reads the default review tenant's SQLite file in read-only mode and uses its own processed-ID database. It requires the dashboard session cookie for the page and summaries. Only masked event excerpts reach the local model. Machine reports and inference telemetry do not recursively generate review work.
+
+## Temporary sensitive data review
+
+For a time-limited inspection on XE, run the command below on the host after deployment. It starts a transient process for up to twelve hours. The service is never enabled on boot. Anyone signed into the named local desktop viewer on this machine can see the originals during that window. Use **End review** in the sidebar's Sensitive data page to end the window for all tabs.
+
+```sh
+systemd-run --user --collect --unit=observe-xe-review /usr/bin/python3 -B "$HOME/.local/share/agents-observe/xe/review.py"
+```
+
+The source reader uses independent in-memory cursors. It matches flagged events by session, agent, time, hook and native identity. The dashboard displays matching text instead of its stored substitute, including credentials if present. Pattern hits can be false positives. The review does not request hidden reasoning or render binary attachments. A value removed upstream or lacking a matching public record stays unavailable. The review process uses memory and a container-local Unix socket. The default archive, digest and exports retain the existing redaction policy. The review API requires a same-origin browser session for the desktop viewer of the default tenant.
 
 ## Verification
 

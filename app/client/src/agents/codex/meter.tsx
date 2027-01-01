@@ -59,9 +59,22 @@ export function canonicalEvents(raw: RawEvent[]) {
   })
 }
 
-type Source = { title: string; text: string; masked: boolean; link?: number; command?: string }
+type Source = {
+  title: string
+  text: string
+  masked: boolean
+  flagged?: boolean
+  link?: number
+  command?: string
+}
 function source(e: Entry | undefined, title: string, text: string): Source {
-  return { title, text, masked: !!e?.payload.masked_fields, link: e?.id }
+  return {
+    title,
+    text,
+    masked: !!e?.payload.masked_fields,
+    flagged: !!e?.payload.flagged_fields,
+    link: e?.id,
+  }
 }
 function report(events: readonly Entry[]) {
   const log = events
@@ -109,6 +122,7 @@ function report(events: readonly Entry[]) {
         inputs.push({
           ...source(tool, 'Tool result · ' + label, text || 'No result text recorded.'),
           command: String(call?.payload.command_text ?? call?.payload.exec_script ?? ''),
+          flagged: !!(tool?.payload.flagged_fields || call?.payload.flagged_fields),
           masked: !!(tool?.payload.masked_fields || call?.payload.masked_fields),
         })
       }
@@ -189,7 +203,11 @@ function Selected({ r }: { r: Line }) {
         <div key={i} className="space-y-1">
           <div className="flex gap-2 flex-wrap items-center">
             <span className={small}>{x.title}</span>
-            {x.masked && <span className="text-xs text-amber-600 dark:text-amber-300">Masked</span>}
+            {(x.masked || x.flagged) && (
+              <span className="text-xs text-amber-600 dark:text-amber-300">
+                {x.flagged ? 'Flagged' : 'Masked'}
+              </span>
+            )}
             {x.link && (
               <a className="text-xs underline" href={'?event=' + x.link + window.location.hash}>
                 Open event
@@ -399,7 +417,12 @@ export function Meter({ events }: { events: readonly Entry[] }) {
                     className="block text-xs truncate py-1.5 underline"
                     href={'?event=' + e.id + window.location.hash}
                   >
-                    {clock(e.timestamp)} · {e.payload.masked_fields ? 'Masked · ' : ''}
+                    {clock(e.timestamp)} ·{' '}
+                    {e.payload.flagged_fields
+                      ? 'Flagged · '
+                      : e.payload.masked_fields
+                        ? 'Masked · '
+                        : ''}
                     {e.toolName ?? e.label} · {e.summary.slice(0, 100)}
                   </a>
                 ))}
