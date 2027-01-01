@@ -32,12 +32,25 @@ if [[ -e "$overlay" ]]; then
 fi
 /usr/bin/python3 -c 'import socket; socket.socket().bind(("127.0.0.1",11435))'
 mkdir -p "$(dirname "$overlay")"
-trap 'echo "Rolling back the Ollama port change" >&2; restore' ERR
+rollback() {
+  echo "Rolling back the Ollama port change" >&2
+  if [[ $changed == 1 ]]; then
+    restore
+  else
+    rm -f "$overlay"
+    ctl daemon-reload
+  fi
+}
+changed=0
+trap rollback ERR
 printf '%s\n' '[Container]' 'PublishPort=' 'PublishPort=127.0.0.1:11435:11434' >"$overlay"
 ctl daemon-reload
 unit=$(ctl show ollama.service -p FragmentPath --value)
-grep -qF '127.0.0.1:11435:11434' "$unit"
-if grep -qF '127.0.0.1:11434:11434' "$unit"; then false; fi
+# The generated unit retains both source PublishPort entries as comments
+# or metadata. Check only the actual Podman invocation.
+grep '^ExecStart=' "$unit" | grep -F -- '--publish 127.0.0.1:11435:11434' >/dev/null
+if grep '^ExecStart=' "$unit" | grep -F -- '--publish 127.0.0.1:11434:11434' >/dev/null; then false; fi
+changed=1
 ctl restart ollama.service
 probe 11435
 ctl enable --now observe-xe-ollama.service
