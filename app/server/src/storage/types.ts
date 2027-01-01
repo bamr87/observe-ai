@@ -71,7 +71,22 @@ export interface AgentPatch {
   agent_type?: string | null
 }
 
+export interface ActivityBucket {
+  sessionId: string
+  bucket: number
+  events: number
+  tools: number
+  failures: number
+  prompts: number
+}
+
 export interface EventStore {
+  getActivityBuckets(
+    start: number,
+    step: number,
+    bins: number,
+    limit: number,
+  ): Promise<ActivityBucket[]>
   /** The tenant's machines, in the same database. */
   readonly machines: MachineStore
   createProject(slug: string, name: string): Promise<number>

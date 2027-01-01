@@ -1,3 +1,4 @@
+import { heatMapTheme } from './heat-map'
 import type { DashboardTheme } from './types'
 import { sessionsListTheme } from './themes/sessions-list'
 import { constellationTheme } from './themes/constellation'
@@ -7,7 +8,11 @@ import { constellationTheme } from './themes/constellation'
  * visualization by creating a folder under `themes/` that exports a
  * `DashboardTheme` and listing it here — nothing else needs to change.
  */
-export const dashboardThemes: DashboardTheme[] = [sessionsListTheme, constellationTheme]
+export const dashboardThemes: DashboardTheme[] = [
+  constellationTheme,
+  sessionsListTheme,
+  heatMapTheme,
+]
 
 export const DEFAULT_DASHBOARD_THEME_ID = constellationTheme.id
 

@@ -66,6 +66,11 @@ function route<Q>(
   })
 }
 
+route(
+  'activity',
+  (c) => ({ seconds: whole(c, 'window_s', 86400, 1800, 7776000) }),
+  insights.activity,
+)
 route('status', () => ({}), insights.status)
 route(
   'sessions',

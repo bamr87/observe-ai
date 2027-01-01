@@ -9,6 +9,7 @@ import {
   BACKGROUND_LANE_DESCRIPTION,
 } from '../services/background-tick'
 import type {
+  ActivityBucket,
   AgentPatch,
   EventStore,
   InsertEventParams,
@@ -1502,6 +1503,38 @@ export class SqliteAdapter implements EventStore {
     return gone
   }
 
+  // Match the recent list, including deterministic tie breaking at its cap.
+  // The session/time index bounds the scan. Do not read payloads for the map.
+  async getActivityBuckets(start: number, step: number, bins: number, limit: number) {
+    const sessions = this.db
+      .prepare(
+        `
+      SELECT id FROM sessions WHERE COALESCE(last_activity, started_at) >= ?
+      ORDER BY COALESCE(last_activity, started_at) DESC, id LIMIT ?
+    `,
+      )
+      .all(start, limit) as { id: string }[]
+    const counts = this.db.prepare(`
+      SELECT session_id AS sessionId, CAST((timestamp - ?) / ? AS INTEGER) AS bucket,
+        COUNT(*) AS events, SUM(hook_name = 'PreToolUse') AS tools,
+        SUM(hook_name = 'PostToolUseFailure') AS failures,
+        SUM(hook_name = 'UserPromptSubmit') AS prompts
+      FROM events WHERE session_id = ? AND timestamp >= ? AND timestamp < ?
+      GROUP BY bucket
+    `)
+    const result: ActivityBucket[] = []
+    let last = performance.now()
+    for (const { id } of sessions) {
+      result.push(...(counts.all(start, step, id, start, start + step * bins) as ActivityBucket[]))
+      // Let intake and other tenants run during longer lookbacks.
+      if (performance.now() - last > 15) {
+        await new Promise<void>((done) => setImmediate(done))
+        last = performance.now()
+      }
+    }
+    return result
+  }
+
   async getRecentSessions(limit: number = 20, since?: number): Promise<any[]> {
     // LEFT JOIN so orphaned sessions (project deleted out from under them)
     // still appear in the recent list. The repairOrphans pass should make
@@ -1531,7 +1564,7 @@ export class SqliteAdapter implements EventStore {
       FROM sessions s
       LEFT JOIN projects p ON p.id = s.project_id
       ${whereClause}
-      ORDER BY COALESCE(s.last_activity, s.started_at) DESC
+      ORDER BY COALESCE(s.last_activity, s.started_at) DESC, s.id
       LIMIT ?
     `,
       )

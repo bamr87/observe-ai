@@ -54,6 +54,23 @@ Open <http://localhost:4990>, sign in with that token and create a tenant. [docs
 - **Token use and cost**, per session and per agent.
 - **The machines they run on.** Load, GPUs, disks, alerts, services and containers of each machine, and a restart button for the jobs that the machine's own file allows. [docs/MACHINES.md](docs/MACHINES.md) shows how.
 
+## Explore sessions
+
+Open the dashboard home page and press `/` to search. Combine words from the session name, ID, project, agent class or recorded working directory. The project, agent, state and time filters work across **Constellation**, **List** and **Heat map**. Back restores the current search in the same tab. Search terms stay in memory. The selected view, palette and time window are saved per tenant.
+
+| Where | What to try |
+| --- | --- |
+| Constellation | Hover a star or a ranked session to highlight its project. Click a project circle to filter. Select a star or press Enter for a preview, then Escape to return. Use the arrow beside a session to open it directly. Drag to pan, scroll to zoom around the pointer and double-click to fit. The toolbar also pauses motion and toggles labels and the session panel. |
+| Star legend | Size represents lifetime events. Switch color between logarithmic window event volume and recent activity with a configurable decay time. Dots represent up to six additional agents. The tooltip gives the full agent count. An open session can be idle. |
+| List | Select a heading or reverse the order to compare lifetime and window events, agent counts, names and dates. Strips share a time axis and scale across the fetched sessions. |
+| Heat map | Compare raw events, prompts, tool starts or failures by project, session or provider set. Each session belongs to one set even if it used multiple providers. Select a colored cell to pin the interval and rank contributing sessions. Choose **Resume live** to release it. |
+| Sidebar and project | Search project names or sort by session count. Within a project find sessions and use the time strip to jump by last activity or start time. |
+| Event stream | Search with the existing event filters. The strip counts visible rows after grouping and filtering. A colored bin jumps to its earliest match and pauses auto-follow. Browsers with CSS Custom Highlight support also highlight literal matches in rendered text. |
+
+The explorer includes up to 1,000 recently active sessions over 30 minutes to 90 days and displays a notice at the cap. The map divides that rolling period into 24 equal intervals displayed in local time. Color uses a logarithmic scale so small counts remain visible. Hover for exact counts. A tool start counts a recorded `PreToolUse`, a failure counts `PostToolUseFailure` and a prompt counts `UserPromptSubmit`. Providers that omit these hooks can have events with no tool starts or prompts. Event totals can differ from the deduplicated stream. A time strip within a project, session or review spans the visible results there.
+
+The interaction design draws on [Jaeger's search and trace navigation](https://github.com/jaegertracing/grafana-plugin/blob/main/docs/adr/0001-jaeger-ui-in-grafana.md) and [Grafana's heat map controls](https://github.com/grafana/grafana/blob/main/docs/sources/visualizations/panels-visualizations/visualizations/heatmap/index.md). The client reuses React, Zustand, TanStack Query, TanStack Virtual, Lucide and the existing SVG simulation.
+
 ## How it fits together
 
 ```text

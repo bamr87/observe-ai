@@ -1,3 +1,4 @@
+import { Highlight, TimeStrip } from '@/dashboard/activity'
 import { useState } from 'react'
 import { ShieldAlert } from 'lucide-react'
 import { review, useReview, type Entry } from '@/hooks/use-review'
@@ -66,11 +67,13 @@ function Original({ entry }: { entry: Entry }) {
 export function ReviewPage() {
   const status = useReview()
   const entries = useReview('?list=1', !!status, status?.version)?.entries
+  const [term, search] = useState('')
+  const [sort, order] = useState('new')
   const [selected, select] = useState<number>()
   const [provider, setProvider] = useState('')
   const [field, setField] = useState('')
   const [availability, setAvailability] = useState('')
-  const [limit, setLimit] = useState(100)
+  const pageSize = 100
   const [ending, setEnding] = useState(false)
   if (!status)
     return (
@@ -80,12 +83,37 @@ export function ReviewPage() {
     )
   const rows = (entries ?? []).filter(
     (r) =>
+      (!term.trim() ||
+        [r.id, r.provider, r.session, r.hook, ...r.fields, ...r.reasons]
+          .join(' ')
+          .toLowerCase()
+          .includes(term.trim().toLowerCase())) &&
       (!provider || r.provider === provider) &&
       (!field || r.fields.includes(field)) &&
       (!availability ||
         (availability === 'missing' ? r.found.length < r.fields.length : r.found.length > 0)),
   )
-  const entry = rows.find((r) => r.id === selected) ?? rows[0]
+  rows.sort((a, b) =>
+    sort === 'old'
+      ? a.at - b.at
+      : sort === 'fields'
+        ? b.fields.length - a.fields.length || b.at - a.at
+        : b.at - a.at,
+  )
+  const position = Math.max(
+    0,
+    rows.findIndex((r) => r.id === selected),
+  )
+  const entry = rows[position]
+  const offset = Math.floor(position / pageSize) * pageSize
+  const jump = (i: number) => {
+    select(rows[i].id)
+    requestAnimationFrame(() =>
+      document
+        .querySelector('[aria-label="Flagged events"] [aria-current="true"]')
+        ?.scrollIntoView({ block: 'nearest' }),
+    )
+  }
   return (
     <main className="min-w-0 flex-1 flex flex-col overflow-hidden">
       <header className="p-4 border-b space-y-3">
@@ -113,6 +141,25 @@ export function ReviewPage() {
           originals. Pattern matches can include examples and ordinary code.
         </p>
         <div className="flex gap-3 items-center flex-wrap text-sm">
+          <input
+            type="search"
+            aria-label="Search flagged metadata"
+            className="border rounded p-1 bg-background flex-1 min-w-44"
+            value={term}
+            maxLength={180}
+            placeholder="Search flags, reasons, IDs…"
+            onChange={(e) => search(e.target.value)}
+          />
+          <select
+            aria-label="Sort flags"
+            value={sort}
+            className="border rounded p-1 bg-background"
+            onChange={(e) => order(e.target.value)}
+          >
+            <option value="new">Newest</option>
+            <option value="old">Oldest</option>
+            <option value="fields">Most fields</option>
+          </select>
           <select
             className="border rounded p-1 bg-background"
             aria-label="Provider"
@@ -149,33 +196,57 @@ export function ReviewPage() {
             {rows.length.toLocaleString()} results
           </span>
         </div>
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          {rows.length > 1 && (
+            <>
+              Flagged events{' '}
+              <TimeStrip metric="Flagged events" times={rows.map((r) => r.at)} jump={jump} />
+            </>
+          )}
+        </div>
       </header>
       <div className="flex flex-1 overflow-hidden">
         <nav aria-label="Flagged events" className="w-2/5 max-w-sm overflow-y-auto border-r">
-          {rows.slice(0, limit).map((r) => (
+          {rows.length > pageSize && (
+            <div className="sticky top-0 bg-background flex justify-between p-2 text-xs border-b">
+              <button
+                disabled={!offset}
+                className="disabled:opacity-40"
+                onClick={() => jump(offset - pageSize)}
+              >
+                Previous
+              </button>
+              <span>
+                {offset + 1}–{Math.min(offset + pageSize, rows.length)}
+              </span>
+              <button
+                disabled={offset + pageSize >= rows.length}
+                className="disabled:opacity-40"
+                onClick={() => jump(offset + pageSize)}
+              >
+                Next
+              </button>
+            </div>
+          )}
+          {rows.slice(offset, offset + pageSize).map((r) => (
             <button
               key={r.id}
               onClick={() => select(r.id)}
               aria-current={r.id === entry?.id ? 'true' : undefined}
-              className="w-full text-left px-4 py-3 border-b hover:bg-accent aria-current:bg-accent"
+              className="scroll-mt-10 w-full text-left px-4 py-3 border-b hover:bg-accent aria-current:bg-accent"
             >
               <span className="text-sm">
-                {r.provider} · {r.hook}
+                <Highlight text={r.provider + ' · ' + r.hook} query={term} />
               </span>
               <span className="block text-xs text-muted-foreground">
-                {new Date(r.at).toLocaleString()} · #{r.id}
+                {new Date(r.at).toLocaleString()} · #<Highlight text={String(r.id)} query={term} />
               </span>
               <span className="text-xs text-amber-800 dark:text-amber-300">
-                {r.fields.join(', ')}
+                <Highlight text={r.fields.join(', ')} query={term} />
                 {!r.found.length ? ' · Unavailable' : ''}
               </span>
             </button>
           ))}
-          {limit < rows.length && (
-            <button className="p-4 underline" onClick={() => setLimit(limit + 100)}>
-              Show more
-            </button>
-          )}
         </nav>
         {entry ? (
           <Original key={entry.id} entry={entry} />

@@ -26,6 +26,7 @@ export function EventFilterBar() {
 
   useEffect(() => {
     setLocalSearch(searchQuery)
+    return () => clearTimeout(debounceRef.current)
   }, [searchQuery])
 
   function handleSearchChange(value: string) {

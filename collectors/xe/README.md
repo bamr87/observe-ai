@@ -62,6 +62,14 @@ systemd-run --user --collect --unit=observe-xe-review /usr/bin/python3 -B "$HOME
 
 The source reader uses independent in-memory cursors. It matches flagged events by session, agent, time, hook and native identity. The dashboard displays matching text instead of its stored substitute, including credentials if present. Pattern hits can be false positives. The review does not request hidden reasoning or render binary attachments. A value removed upstream or lacking a matching public record stays unavailable. The review process uses memory and a container-local Unix socket. The default archive, digest and exports retain the existing redaction policy. The review API requires a same-origin browser session for the desktop viewer of the default tenant.
 
+## Session explorer checks
+
+Open [the explorer](http://127.0.0.1:4990/) in the signed-in browser. Search for an agent, toggle between views and compare **Window events** with the **All matches** row of the heat map. Select an interval to see which sessions contributed. The rolling activity query refreshes every 30 seconds while the explorer is open. The recent session list also responds to live updates, so the two snapshots can differ briefly.
+
+The read-only, tenant-scoped `GET /api/insights/activity?window_s=86400` accepts 1,800 through 7,776,000 whole seconds. It returns the start and step in milliseconds, bin count, session limit and sparse counts by session and zero-based bin. The time range includes its start and excludes its end. A successful response omits empty bins. A failed request shows an unavailable or stale message. Verify an interval against the same timestamp boundaries and the most recent 1,000 sessions. The endpoint returns no prompt, response, payload or original review value.
+
+During an active local review the search box matches flag metadata, including reasons, fields, session and event IDs. Sort by time or field count. The strip jumps to the earliest flagged event in an interval across pages. Keep originals and session text out of screenshots and logs. A restart clears in-memory originals. Native readers can reconstruct available records during the remaining review window. A live-only value without a replayable source will remain unavailable.
+
 ## Verification
 
 Run the following from the repository root. The disposable test must have an empty data directory. Never pipe facts to a terminal or put raw session data in a test log.

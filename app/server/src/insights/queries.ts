@@ -904,3 +904,13 @@ export async function flow(scope: Scope, q: { window: string }) {
   }
   return stamped(doc, newest, scope)
 }
+
+// Equal-width half-open buckets. End just after the snapshot millisecond.
+export async function activity({ store, now }: Scope, { seconds }: { seconds: number }) {
+  const bins = 24
+  const step = (seconds * 1000) / bins
+  const start = now + 1 - seconds * 1000
+  const limit = 1000
+  const rows = await store.getActivityBuckets(start, step, bins, limit)
+  return { available: true, start, step, bins, limit, rows }
+}

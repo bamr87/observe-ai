@@ -1,0 +1,333 @@
+.ex-host {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+  font-size: 12px;
+  --ex-empty: color-mix(in srgb, var(--foreground) 8%, var(--background));
+  --ex-teal: light-dark(#08766b, #55ddc1);
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.dark .ex-host {
+  --ex-teal: #55ddc1;
+}
+.ex-host > header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  gap: 10px;
+}
+.ex-host button {
+  cursor: pointer;
+}
+.ex-title,
+.ex-tools,
+.ex-options,
+.ex-search,
+.ex-scale,
+.ex-host > header > button,
+.ex-summary,
+.ex-match {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ex-title h1 {
+  font-size: 16px;
+  letter-spacing: -0.4px;
+  font-weight: 600;
+}
+.ex-title > span,
+.ex-options,
+.ex-summary,
+.ex-map footer,
+.ex-host > header > p {
+  color: var(--muted-foreground);
+}
+.ex-title > div {
+  margin-left: auto;
+}
+.ex-title button[aria-pressed='true'] {
+  background: color-mix(in srgb, #14b8a6 16%, transparent);
+  color: var(--ex-teal);
+}
+.ex-host select,
+.ex-tools button,
+.ex-search {
+  height: 32px;
+  padding: 0 9px;
+  background: color-mix(in srgb, var(--foreground) 3%, var(--background));
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--foreground);
+  max-width: 155px;
+  cursor: pointer;
+}
+.ex-host select option {
+  background: var(--background);
+  color: var(--foreground);
+}
+.ex-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ex-search {
+  flex: 1 1 220px;
+  max-width: none;
+  flex-wrap: nowrap;
+  color: var(--muted-foreground);
+  cursor: text;
+}
+.ex-search input {
+  min-width: 0;
+  flex: 1;
+  color: var(--foreground);
+  outline: none;
+}
+.ex-search kbd {
+  border: 1px solid var(--border);
+  padding: 0 5px;
+  border-radius: 4px;
+}
+.ex-search:focus-within,
+.ex-host select:focus-visible,
+.ex-host button:focus-visible {
+  outline: 2px solid #14b8a6;
+  outline-offset: 1px;
+}
+.ex-host > header > button {
+  color: var(--muted-foreground);
+  justify-self: start;
+}
+.ex-hit {
+  color: #222;
+  background: #fde68a;
+}
+::highlight(observe-search) {
+  color: #222;
+  background: #fde68a;
+}
+.ex-hit {
+  border-radius: 2px;
+}
+.ex-message {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--muted-foreground);
+}
+.ex-message button {
+  color: var(--ex-teal);
+}
+.ex-summary {
+  border-top: 1px solid var(--border);
+  padding: 9px 16px;
+  gap: 16px;
+  font-size: 11px;
+}
+.ex-summary button,
+.ex-detail button:hover,
+.ex-header button[aria-pressed='true'],
+.ex-header button:hover {
+  color: var(--ex-teal);
+}
+.ex-strip {
+  display: flex;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  height: 16px;
+}
+.ex-strip > * {
+  flex: 1;
+  min-width: 0;
+  border-radius: 3px;
+  border: none;
+  padding: 0;
+}
+.ex-strip button:enabled {
+  cursor: pointer;
+}
+.ex-strip button:disabled {
+  cursor: default;
+}
+.ex-strip button:enabled:hover,
+.ex-strip button[aria-pressed='true'],
+.ex-strip button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 1px;
+  z-index: 1;
+}
+.ex-strip.compact {
+  gap: 1px;
+  height: 14px;
+}
+.ex-strip.compact span {
+  border-radius: 1px;
+}
+.ex-table,
+.ex-map {
+  height: 100%;
+  overflow: auto;
+}
+.ex-list-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 2fr) minmax(100px, 1fr) minmax(155px, 1.35fr) 95px 62px 130px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  min-width: 780px;
+  border-bottom: 1px solid var(--border);
+}
+.ex-list-row > *:nth-child(n + 4) {
+  text-align: right;
+  justify-content: end;
+}
+.ex-session {
+  position: absolute;
+  height: 60px;
+  top: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.ex-session:hover,
+.ex-session:focus-within,
+.ex-lane:hover {
+  background: color-mix(in srgb, #14b8a6 7%, transparent);
+}
+.ex-header {
+  position: sticky;
+  top: 0;
+  background: var(--background);
+  height: 38px;
+  z-index: 2;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.ex-header button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ex-dot {
+  flex: none;
+  display: block;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  background: var(--muted-foreground);
+}
+.ex-dot.active {
+  background: #22c896;
+}
+.ex-map {
+  display: flex;
+  flex-direction: column;
+}
+.ex-grid-scroll {
+  overflow: auto;
+  flex: 1;
+  min-height: 130px;
+}
+.ex-grid {
+  min-width: 700px;
+  padding: 0 16px 12px;
+}
+.ex-options {
+  padding: 12px 16px;
+  gap: 14px;
+}
+.ex-options select {
+  margin-left: 4px;
+}
+.ex-scale {
+  margin-left: auto;
+  gap: 3px;
+  font-size: 11px;
+}
+.ex-scale i {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+}
+.ex-lane {
+  display: grid;
+  grid-template-columns: minmax(110px, 17%) 1fr 64px;
+  gap: 12px;
+  align-items: center;
+  height: 34px;
+}
+.ex-lane .ex-strip {
+  height: 26px;
+}
+.ex-lane > span:last-child {
+  text-align: right;
+}
+.ex-axis {
+  background: var(--background);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.ex-axis div {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.ex-sum {
+  font-weight: 600;
+  padding-bottom: 10px;
+  height: 46px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.ex-map footer {
+  padding: 10px 16px;
+  font-size: 11px;
+  border-top: 1px solid var(--border);
+}
+.ex-detail {
+  margin: 0 16px 12px;
+  border-radius: 8px;
+  padding: 10px 14px;
+  max-height: 28%;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, #14b8a6 38%, transparent);
+  background: color-mix(in srgb, #14b8a6 5%, transparent);
+}
+.ex-match {
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+  padding-top: 6px;
+  width: 100%;
+  flex-wrap: nowrap;
+}
+.ex-match b {
+  flex: none;
+}
+@container (max-width:760px) {
+  .ex-host > header {
+    padding: 8px 10px;
+  }
+  .ex-title > div {
+    margin-left: 0;
+  }
+  .ex-title h1 {
+    font-size: 14px;
+  }
+  .ex-tools {
+    gap: 5px;
+  }
+  .ex-tools select {
+    max-width: 125px;
+  }
+  .ex-options {
+    gap: 6px;
+  }
+}

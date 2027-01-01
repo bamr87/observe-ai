@@ -56,6 +56,7 @@ afterEach(() => {
 })
 
 const ROUTES = [
+  'activity',
   'status',
   'sessions',
   'session?session=same-session&include=prompts',
@@ -78,6 +79,8 @@ test('a viewer reads its own tenant and an ingest token nothing', async () => {
 
 test('a bad question is 422 and says what is wrong', async () => {
   for (const [path, message] of [
+    ['activity?window_s=1799', 'window_s must be'],
+    ['activity?window_s=7776001', 'window_s must be'],
     ['sessions?window=31d', 'at most 30 days'],
     ['sessions?window=soon', 'window must look like'],
     ['sessions?limit=0', 'limit must be a whole number from 1 to 100'],
@@ -157,4 +160,13 @@ test('a failed answer is not kept', async () => {
   const store = {} as EventStore
   await expect(answer(store, 'q', () => Promise.reject(new Error('no')))).rejects.toThrow('no')
   await expect(answer(store, 'q', async () => 'yes')).resolves.toBe('yes')
+})
+
+test('activity exposes sparse counts for this tenant only, without prompt content', async () => {
+  const result = await body('acme.viewer', 'activity?window_s=1800')
+  expect(result).toMatchObject({ step: 75000, bins: 24, limit: 1000 })
+  expect(result.rows).toEqual([
+    { sessionId: 'same-session', bucket: 23, events: 1, prompts: 1, tools: 0, failures: 0 },
+  ])
+  expect(JSON.stringify(result)).not.toContain('private')
 })

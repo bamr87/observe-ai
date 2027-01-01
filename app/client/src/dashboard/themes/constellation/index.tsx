@@ -7,6 +7,5 @@ export const constellationTheme: DashboardTheme = {
   name: 'Constellation',
   description: 'Live force-directed star map — sessions glow by activity, subagents orbit.',
   icon: Sparkles,
-  usesSort: false,
   Component: ConstellationView,
 }

@@ -1,4 +1,3 @@
-import { tenantStorage } from '@/lib/tenant'
 import type { ComponentType } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { RecentSession } from '@/types'
@@ -8,6 +7,7 @@ import type { RecentSession } from '@/types'
  * and navigation; a theme is just a way to render the same session set.
  */
 export interface DashboardThemeProps {
+  explorer: ExplorerData
   /** Recent sessions across all projects, already sorted by the host. */
   sessions: RecentSession[]
   isLoading: boolean
@@ -26,10 +26,12 @@ export interface DashboardTheme {
   name: string
   description?: string
   icon?: LucideIcon
-  /**
-   * Whether this theme uses the activity/created sort. The host hides the
-   * sort toggle when false (the constellation positions by physics, not order).
-   */
-  usesSort?: boolean
   Component: ComponentType<DashboardThemeProps>
+}
+
+export interface ExplorerData {
+  activity?: import('./explorer').Activity
+  index: ReturnType<typeof import('./explorer').indexActivity>
+  volumes: Map<string, number>
+  error: boolean
 }

@@ -1,3 +1,4 @@
+import { Highlight } from '@/dashboard/activity'
 import { useMemo, useState, useCallback } from 'react'
 import { useProjects } from '@/hooks/use-projects'
 import { useSessions } from '@/hooks/use-sessions'
@@ -123,7 +124,24 @@ function groupSessionsByDate(sessions: Session[], sortBy: 'activity' | 'created'
 
 export function ProjectList({ collapsed }: ProjectListProps) {
   const { data: allProjects } = useProjects()
-  const projects = allProjects?.filter((p) => p.sessionCount !== 0)
+  const [search, setSearch] = useState('')
+  const [sort, setSort] = useState('name')
+  const term = collapsed ? '' : search.trim().toLowerCase()
+  const projects = useMemo(
+    () =>
+      allProjects
+        ?.filter(
+          (p) =>
+            p.sessionCount !== 0 &&
+            (!term || p.name.toLowerCase().includes(term) || p.slug?.toLowerCase().includes(term)),
+        )
+        .sort(
+          (a, b) =>
+            (sort === 'count' ? (b.sessionCount ?? 0) - (a.sessionCount ?? 0) : 0) ||
+            a.name.localeCompare(b.name),
+        ),
+    [term, allProjects, sort],
+  )
   const { selectedProjectId, setSelectedProject } = useUIStore()
   const previewProjectId = useUIStore((s) => s.previewProjectId)
 
@@ -143,7 +161,7 @@ export function ProjectList({ collapsed }: ProjectListProps) {
   // exists.
   const unassignedSessions = useUnassignedSessions()
 
-  if (!projects?.length && unassignedSessions.length === 0) {
+  if (!term && !projects?.length && unassignedSessions.length === 0) {
     return (
       <TooltipProvider>
         <div className="text-xs text-muted-foreground p-2">
@@ -156,7 +174,34 @@ export function ProjectList({ collapsed }: ProjectListProps) {
   return (
     <TooltipProvider>
       <div className="space-y-1">
-        {unassignedSessions.length > 0 && (
+        {!collapsed && (
+          <div className="flex items-center gap-1 py-1 sticky top-0 bg-background z-10">
+            <input
+              type="search"
+              placeholder="Find a project…"
+              maxLength={120}
+              aria-label="Find a project"
+              className="min-w-0 flex-1 border rounded px-2 py-1 text-xs"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <select
+              aria-label="Order projects"
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              className="text-xs bg-background border rounded px-1 py-1"
+            >
+              <option value="name">A–Z</option>
+              <option value="count">Sessions</option>
+            </select>
+          </div>
+        )}
+        {term &&
+          !projects?.length &&
+          !('unassigned'.includes(term) && unassignedSessions.length > 0) && (
+            <p className="text-muted-foreground text-xs p-2">No matching projects</p>
+          )}
+        {unassignedSessions.length > 0 && 'unassigned'.includes(term) && (
           <UnassignedBucket sessions={unassignedSessions} collapsed={collapsed} />
         )}
         {(projects ?? []).map((project) => {
@@ -214,7 +259,9 @@ export function ProjectList({ collapsed }: ProjectListProps) {
                   <ChevronRight className="h-3.5 w-3.5 shrink-0" />
                 )}
                 <ProjectFolderWithBell projectId={project.id} />
-                <span className="truncate">{displayLabel}</span>
+                <span className="truncate">
+                  <Highlight text={displayLabel} query={term} />
+                </span>
                 {project.sessionCount != null && (
                   <Badge
                     variant="secondary"
