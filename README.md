@@ -8,7 +8,7 @@ It is a fork of [Agents Observe](https://github.com/simple10/agents-observe) by 
 
 ![A session in the dashboard](docs/assets/dashboard.png)
 
-For the existing XE loopback installation, see [XE collectors and recovery](collectors/xe/README.md). The sidebar includes Machines, Insights, Telemetry and a provider list with the last observed activity. During a temporary XE review, Sensitive data lists flagged events and shows original source text when available. Session usage distinguishes cached input from the total processed on each request. The Ollama timeline links local Qwen requests to Phoenix spans and distinguishes digest batches from direct access logs.
+For the existing XE loopback installation, see [XE collectors and recovery](collectors/xe/README.md). The sidebar includes Machines, Insights, Telemetry and a provider list with the last observed activity. During a temporary XE review, Sensitive data lists flagged events and shows original source text when available. Session usage distinguishes cached input from the total processed on each request. The Ollama timeline links local Qwen requests to Phoenix spans and distinguishes digest batches from direct access logs. The [session digest](http://127.0.0.1:4982/) shows the review queue, repeated work and token counts by caller. Open it in the same browser used to sign in to the local dashboard.
 
 ## Three ways to run it
 

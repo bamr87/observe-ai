@@ -59,7 +59,7 @@ JS
   podman unshare rm "$v/xe-machine"
 fi
 install -d -m700 "$base/xe"
-install -m600 collectors/xe/*.py collectors/xe/*.mjs "$base/xe/"
+install -m600 collectors/xe/*.py collectors/xe/*.mjs collectors/xe/*.html "$base/xe/"
 chmod 700 "$base/xe/open-dashboard.py"
 install -m600 collectors/xe/*.service "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload

@@ -38,6 +38,20 @@ curl -fsS http://127.0.0.1:11434/api/chat -H 'Content-Type: application/json' -d
 
 Expand a row to inspect its details and Phoenix trace. The local OTLP collector on port 4318 forwards metadata to the default/ollama project. No prompt, response or error text is sent to Phoenix. The model name is sent only for recognized XE models. The normal dashboard content policy applies to text. Delivery of instrumented observations is best effort during outages and never retries an inference. Check the user service journals for delivery failures. The relay runs independently of the dashboard and forwards even when Observe AI is down.
 
+## Session digest and queue diagnostics
+
+Sign in to [Observe AI](http://127.0.0.1:4990/) and open the [session digest](http://127.0.0.1:4982/) in the same browser with the same hostname. The digest checks the default tenant and read permission through the existing session cookie. A separate browser or a switch from 127.0.0.1 to localhost can require a fresh sign-in. Summaries use masked source excerpts even during a temporary review.
+
+Use **Ollama activity** to compare the last 15 minutes, hour or day. The chart counts requests in 48 equal intervals. The table shows caller, call count, failures, calls with known token totals and the sum of those totals. Dash means unknown. An HTTP success can still contain malformed JSON or miss a required fact. **Repeated batches** groups calls to the digest with identical ordered source event IDs within an Ollama session, including the first attempt. A repeat can be a retry or a replay. Follow the linked request times and original event IDs to see what was sent. **Recent requests** lists up to 12 per caller. Search session summaries by provider, ID or title.
+
+The digest attaches the tenant database read-only. Its own SQLite database holds summaries, facts, completed IDs, failure counters and retry deadlines. A temporary queue rebuilds on startup and indexes new IDs incrementally. Only eligible work hooks count toward progress. A session is reviewed in batches of up to five events. Every fourth successful batch gives priority to older work. Session time bounds come from event timestamps, independent of processing order.
+
+Qwen receives a JSON schema constrained to the selected event IDs. A reply needs a summary and at least one valid fact per event. Invalid batches remain pending and split into individual retries after 15 seconds, one minute, five minutes, then 30 minutes between attempts. Ready work can proceed during these delays. Connection failures back off to two minutes. The invalid reply and transport counters start when this version is installed. Previously stored summaries are retained. A processor mismatch stops startup to protect history.
+
+The authenticated `/api/operations?minutes=60` view on 4982 serves counts and links without message text. The loopback `/metrics` endpoint exposes pending and deferred events, batch counters and the last success time in Unix seconds. A stalled scan returns HTTP 503 on `/health`. The service can remain healthy while an upstream model is unavailable. Check the worker state and last success together.
+
+For a digest-only update, run `bash collectors/xe/deploy-digest.sh` from a clean tagged checkout. It verifies backups of both databases, replaces only the digest program and page, then checks health. Rollback uses the previous files in `~/.local/share/agents-observe/rollback-digest-<timestamp>/`. Stop the user service, restore those files to the adjacent `xe/` directory, and start `observe-digest.service` again. Keep the current database to retain subsequent reviews. The full deployment also installs the page.
+
 ## Temporary sensitive data review
 
 For a time-limited inspection on XE, run the command below on the host after deployment. It starts a transient process for up to twelve hours. The service is never enabled on boot. Anyone signed into the named local desktop viewer on this machine can see the originals during that window. Use **End review** in the sidebar's Sensitive data page to end the window for all tabs.
