@@ -96,3 +96,27 @@ it('does not equate unknown values across sessions, and limits overflow explicit
   expect(found).toHaveLength(65)
   expect(found.at(-1).label).toBe('Additional matches')
 })
+
+it('recognizes quoted markers without lowering the priority of missing or additional originals', () => {
+  const flag = { ...entry(), reasons: ['api-key'] }
+  const marked = { prompt: '[redacted:api-key]' }
+  expect(analyze(flag, marked, marked, 'unit')[0]).toMatchObject({ kind: 'rule', level: 'likely' })
+  expect(analyze(flag, marked, {}, 'unit')[0].level).toBe('high')
+  const twice = { prompt: marked.prompt + ' ' + marked.prompt }
+  expect(analyze(flag, twice, marked, 'unit')[0].level).toBe('high')
+  expect(
+    analyze({ ...flag, reasons: ['api-key', 'credential pattern'] }, marked, marked, 'unit')[0]
+      .level,
+  ).toBe('review')
+})
+it('treats the variable after an empty shell assignment as a separate argument', () => {
+  const next = 'MODEL_NAME=an-illustrative-model-842137'
+  const result = analyze(entry(), stored, { prompt: 'API_KEY= ' + next }, 'unit')
+  expect(result).toHaveLength(1)
+  expect(result[0]).toMatchObject({
+    kind: 'rule',
+    level: 'likely',
+    label: 'Empty shell assignment',
+  })
+  expect(analyze(entry(), stored, { prompt: 'API_KEY=' + next }, 'unit')[0].level).toBe('high')
+})

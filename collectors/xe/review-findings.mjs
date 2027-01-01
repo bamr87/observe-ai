@@ -128,6 +128,16 @@ export function analyze(entry, stored, originals, secret, locate) {
       for (const [label, rx] of named)
         for (const m of text.matchAll(rx)) {
           const x = m[1]
+          // A blank shell assignment ends at whitespace. The next setting
+          // is a separate argument, even when its value resembles a token.
+          if (
+            label === 'Credential assignment' &&
+            /=\s+$/.test(m[0].slice(0, -x.length)) &&
+            /^[A-Z_][A-Z_0-9]*=/.test(x)
+          ) {
+            add('likely', 'Empty shell assignment', 'rule', 'Empty shell assignment')
+            continue
+          }
           if (matched.has(x) || /^(?:process\.env|os\.environ|https?:|[A-Z_]+$|[0-9.]+$)/.test(x))
             continue
           if (
@@ -181,9 +191,30 @@ export function analyze(entry, stored, originals, secret, locate) {
     for (const label of contexts) add('likely', label, 'rule', label)
   }
   const incomplete = entry.fields.some((f) => !(f in originals))
-  const missingStrong =
-    entry.reasons.some((r) => /^(?:jwt|private-key|[\w-]+-(?:token|key|key-id))$/.test(r)) &&
-    !matched.size
+  // Code, diagnostics and prompts can quote a marker verbatim. Only
+  // discount it when every copy is accounted for in the same original field.
+  const strong = entry.reasons.filter((r) =>
+    /^(?:jwt|private-key|[\w-]+-(?:token|key|key-id))$/.test(r),
+  )
+  const literalMarkers =
+    !incomplete &&
+    strong.length > 0 &&
+    !matched.size &&
+    strong.every((reason) => {
+      const marker = '[redacted:' + reason + ']'
+      let copies = 0
+      for (const field of entry.fields) {
+        const count = (value) =>
+          [...strings(value)].reduce((n, s) => n + s.split(marker).length - 1, 0)
+        const n = count(stored[field])
+        if (n > count(originals[field])) return false
+        copies += n
+      }
+      return copies > 0
+    })
+  if (literalMarkers && !groups.size && entry.reasons.every((reason) => strong.includes(reason)))
+    add('likely', 'Quoted redaction marker', 'rule', 'Quoted redaction marker')
+  const missingStrong = strong.length > 0 && !matched.size && !literalMarkers
   const personal = entry.reasons.some((r) => ['payment', 'ssn', 'phone'].includes(r))
   if (!groups.size || overflow || incomplete || missingStrong || personal) {
     const [level, label] = overflow
