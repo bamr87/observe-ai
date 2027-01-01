@@ -1,3 +1,4 @@
+import { useReviewEvents } from './use-review'
 import { useEvents } from '@/hooks/use-events'
 import { useUIStore } from '@/stores/ui-store'
 import type { QueryState } from '@/components/shared/query-boundary'
@@ -16,9 +17,10 @@ export function useEffectiveEvents(sessionId: string | null): QueryState<ParsedE
   const rewindMode = useUIStore((s) => s.rewindMode)
   const frozenEvents = useUIStore((s) => s.frozenEvents)
 
+  const data = useReviewEvents(sessionId, rewindMode && frozenEvents ? frozenEvents : live.data)
   if (rewindMode && frozenEvents) {
     return {
-      data: frozenEvents,
+      data,
       isLoading: false,
       isError: false,
       error: null,
@@ -26,7 +28,7 @@ export function useEffectiveEvents(sessionId: string | null): QueryState<ParsedE
   }
 
   return {
-    data: live.data,
+    data,
     isLoading: live.isLoading,
     isError: live.isError,
     error: (live.error as Error) || null,

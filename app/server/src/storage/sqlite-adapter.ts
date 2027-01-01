@@ -9,6 +9,7 @@ import {
   BACKGROUND_LANE_DESCRIPTION,
 } from '../services/background-tick'
 import type {
+  ActivityBucket,
   AgentPatch,
   EventStore,
   InsertEventParams,
@@ -24,6 +25,7 @@ import type { Filter, FilterRow, FilterPattern } from '../types'
 import { randomUUID } from 'node:crypto'
 import { SEED_FILTERS } from './seed-filters'
 import { MAX_METADATA_CHARS } from '../limits'
+import { MachineStore } from '../machines/store'
 
 /** What one page of events may hold, and what one call may look through to fill it. */
 export const PAGE_ROWS = 2000
@@ -42,6 +44,7 @@ interface Removed {
 
 export class SqliteAdapter implements EventStore {
   private db: Database.Database
+  readonly machines: MachineStore
 
   constructor(dbPath: string) {
     this.db = new Database(dbPath)
@@ -231,6 +234,11 @@ export class SqliteAdapter implements EventStore {
     const sessionColsAfter = this.db.prepare("PRAGMA table_info('sessions')").all() as {
       name: string
     }[]
+    for (const field of ['parent_session_id', 'work_context_id']) {
+      if (!sessionColsAfter.some((c) => c.name === field)) {
+        this.db.exec('ALTER TABLE sessions ADD COLUMN ' + field + ' TEXT')
+      }
+    }
     if (!sessionColsAfter.some((c) => c.name === 'pending_notification_count')) {
       this.db.exec(
         'ALTER TABLE sessions ADD COLUMN pending_notification_count INTEGER NOT NULL DEFAULT 0',
@@ -483,6 +491,7 @@ export class SqliteAdapter implements EventStore {
       this.migrateBackgroundTicks()
       this.db.pragma('user_version = 1')
     }
+    this.machines = new MachineStore(this.db)
   }
 
   /**
@@ -684,12 +693,14 @@ export class SqliteAdapter implements EventStore {
     this.db
       .prepare(
         `
-      INSERT INTO sessions (id, project_id, slug, started_at, transcript_path, start_cwd, metadata, last_activity, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO sessions (id, project_id, slug, started_at, transcript_path, start_cwd, metadata, last_activity, created_at, updated_at, parent_session_id, work_context_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         slug = COALESCE(excluded.slug, sessions.slug),
         transcript_path = COALESCE(excluded.transcript_path, sessions.transcript_path),
         start_cwd = COALESCE(sessions.start_cwd, excluded.start_cwd),
+        parent_session_id = COALESCE(sessions.parent_session_id, excluded.parent_session_id),
+        work_context_id = COALESCE(sessions.work_context_id, excluded.work_context_id),
         metadata = CASE
           WHEN excluded.metadata IS NULL THEN sessions.metadata
           WHEN sessions.metadata IS NULL THEN excluded.metadata
@@ -710,6 +721,10 @@ export class SqliteAdapter implements EventStore {
         timestamp,
         now,
         now,
+        typeof metadata?.parent_session_id === 'string' && metadata.parent_session_id !== id
+          ? metadata.parent_session_id
+          : null,
+        typeof metadata?.work_context_id === 'string' ? metadata.work_context_id : null,
         now,
       )
   }
@@ -808,10 +823,22 @@ export class SqliteAdapter implements EventStore {
       .run(Date.now(), sessionId)
   }
 
+  reconcileSessions(now = Date.now()) {
+    this.db.exec('UPDATE sessions SET stopped_at=NULL WHERE stopped_at < last_activity')
+    return this.db
+      .prepare(
+        `UPDATE sessions SET stopped_at=COALESCE(last_activity,started_at)
+      WHERE stopped_at IS NULL AND COALESCE(last_activity,started_at) < ?`,
+      )
+      .run(now - 7 * 86400000).changes
+  }
+
   async stopSession(sessionId: string, timestamp: number): Promise<void> {
     this.db
-      .prepare('UPDATE sessions SET stopped_at = ?, updated_at = ? WHERE id = ?')
-      .run(timestamp, Date.now(), sessionId)
+      .prepare(
+        'UPDATE sessions SET stopped_at = ?, updated_at = ? WHERE id = ? AND COALESCE(last_activity,0)<=? AND COALESCE(stopped_at,0)<=?',
+      )
+      .run(timestamp, Date.now(), sessionId, timestamp, timestamp)
   }
 
   async touchSessionActivity(sessionId: string, timestamp: number): Promise<void> {
@@ -1016,6 +1043,38 @@ export class SqliteAdapter implements EventStore {
 
   async getSessionRow(sessionId: string): Promise<any | null> {
     return this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) ?? null
+  }
+
+  async getSessionHeads(query: { id: string } | { since: number; limit: number }): Promise<any[]> {
+    const active = 'COALESCE(s.last_activity, s.started_at)'
+    const which =
+      'id' in query ? 's.id = @id' : `${active} >= @since ORDER BY ${active} DESC LIMIT @limit`
+    return this.db
+      .prepare(
+        `SELECT s.*, p.slug AS project_slug, p.name AS project_name
+         FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+         WHERE ${which}`,
+      )
+      .all(query)
+  }
+
+  async getAgentClasses(sessionId: string): Promise<string[]> {
+    return this.db
+      .prepare(
+        `SELECT agent_class FROM agents
+         WHERE id IN (SELECT DISTINCT agent_id FROM events WHERE session_id = @id)
+           AND agent_class IS NOT NULL
+         GROUP BY agent_class ORDER BY MAX(id = @id) DESC, agent_class`,
+      )
+      .pluck()
+      .all({ id: sessionId }) as string[]
+  }
+
+  async countEvents(sessionId: string): Promise<number> {
+    return this.db
+      .prepare('SELECT COUNT(*) FROM events WHERE session_id = ?')
+      .pluck()
+      .get(sessionId) as number
   }
 
   async getSessionTranscriptPath(sessionId: string): Promise<string | null> {
@@ -1365,6 +1424,7 @@ export class SqliteAdapter implements EventStore {
     const idle = this.db.prepare('DELETE FROM agents WHERE 1=1').run().changes
     const sessions = this.db.prepare('DELETE FROM sessions WHERE 1=1').run().changes
     const projects = this.db.prepare('DELETE FROM projects WHERE 1=1').run().changes
+    this.machines.clear()
     return { projects, sessions, agents: agents + idle, events }
   }
 
@@ -1443,6 +1503,38 @@ export class SqliteAdapter implements EventStore {
     return gone
   }
 
+  // Match the recent list, including deterministic tie breaking at its cap.
+  // The session/time index bounds the scan. Do not read payloads for the map.
+  async getActivityBuckets(start: number, step: number, bins: number, limit: number) {
+    const sessions = this.db
+      .prepare(
+        `
+      SELECT id FROM sessions WHERE COALESCE(last_activity, started_at) >= ?
+      ORDER BY COALESCE(last_activity, started_at) DESC, id LIMIT ?
+    `,
+      )
+      .all(start, limit) as { id: string }[]
+    const counts = this.db.prepare(`
+      SELECT session_id AS sessionId, CAST((timestamp - ?) / ? AS INTEGER) AS bucket,
+        COUNT(*) AS events, SUM(hook_name = 'PreToolUse') AS tools,
+        SUM(hook_name = 'PostToolUseFailure') AS failures,
+        SUM(hook_name = 'UserPromptSubmit') AS prompts
+      FROM events WHERE session_id = ? AND timestamp >= ? AND timestamp < ?
+      GROUP BY bucket
+    `)
+    const result: ActivityBucket[] = []
+    let last = performance.now()
+    for (const { id } of sessions) {
+      result.push(...(counts.all(start, step, id, start, start + step * bins) as ActivityBucket[]))
+      // Let intake and other tenants run during longer lookbacks.
+      if (performance.now() - last > 15) {
+        await new Promise<void>((done) => setImmediate(done))
+        last = performance.now()
+      }
+    }
+    return result
+  }
+
   async getRecentSessions(limit: number = 20, since?: number): Promise<any[]> {
     // LEFT JOIN so orphaned sessions (project deleted out from under them)
     // still appear in the recent list. The repairOrphans pass should make
@@ -1472,7 +1564,7 @@ export class SqliteAdapter implements EventStore {
       FROM sessions s
       LEFT JOIN projects p ON p.id = s.project_id
       ${whereClause}
-      ORDER BY COALESCE(s.last_activity, s.started_at) DESC
+      ORDER BY COALESCE(s.last_activity, s.started_at) DESC, s.id
       LIMIT ?
     `,
       )

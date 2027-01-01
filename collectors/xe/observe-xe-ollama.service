@@ -1,0 +1,11 @@
+[Unit]
+Description=Observe AI local Ollama tracing endpoint
+After=ollama.service
+Wants=ollama.service
+[Service]
+ExecStart=/usr/bin/python3 -B %h/.local/share/agents-observe/xe/ollama_relay.py
+Restart=on-failure
+RestartSec=15
+UMask=0077
+[Install]
+WantedBy=default.target

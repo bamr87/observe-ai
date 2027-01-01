@@ -20,6 +20,7 @@ export async function sweepTenant(platform: Platform, tenantId: string, days: nu
       await breathe()
     }
     const sessions = lease.store.pruneEmptySessions(cutoff)
+    lease.store.machines.prune(cutoff)
     while (lease.store.releasePages(2000)) await breathe()
     if (events) platform.metrics.pruned.inc({ tenant: tenantId }, events)
     return { events, sessions }
@@ -36,8 +37,15 @@ export async function sweep(platform: Platform): Promise<void> {
   }
   for (const tenant of platform.control.listTenants()) {
     const days = tenant.settings.retentionDays
-    if (days <= 0 || !platform.stores.exists(tenant.id)) continue
+    if (!platform.stores.exists(tenant.id)) continue
     try {
+      const lease = platform.stores.acquire(tenant.id)
+      try {
+        lease.store.reconcileSessions()
+      } finally {
+        lease.release()
+      }
+      if (days <= 0) continue
       const { events, sessions } = await sweepTenant(platform, tenant.id, days)
       if (events || sessions) {
         console.log(`[retention] ${tenant.id}: deleted ${events} events, ${sessions} sessions`)

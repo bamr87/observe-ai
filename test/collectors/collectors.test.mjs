@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ask, count, digestSession } from '../../collectors/digest.mjs'
 import { collect } from '../../collectors/grok-bot.mjs'
-import { client, repeat } from '../../collectors/lib.mjs'
+import { client, clip, repeat } from '../../collectors/lib.mjs'
 
 const event = (id, hookName, payload = {}) => ({ id, hookName, timestamp: 1000 + id, payload })
 const write = (id, path) =>
@@ -180,6 +180,13 @@ describe('shared', () => {
     await expect(call('/x', { bearer: token })).rejects.toThrow('does not know this token')
     expect(seen).toEqual([])
     server.close()
+  })
+
+  it('cuts a text to one line of whole characters', () => {
+    expect(clip(' a\n b ', 3)).toBe('a b')
+    expect(clip('abcd', 3)).toBe('ab…')
+    expect(clip('😀😀😀', 3)).toBe('😀😀😀')
+    expect(clip('😀'.repeat(50), 3)).toBe('😀😀…')
   })
 
   it('reads a list to its last page', async () => {

@@ -35,7 +35,14 @@ services:
       OBSERVE_AI_OFFLINE: ${OBSERVE_AI_OFFLINE:-}
       OBSERVE_AI_TRANSCRIPT_STATS: '0'
       OBSERVE_AI_LOG_LEVEL: ${OBSERVE_AI_LOG_LEVEL:-info}
-    volumes: ['observe-data:/data']
+      # Where /api/telemetry reads. Always set: a part that does not run is
+      # reported as unavailable, and nothing else depends on it.
+      OBSERVE_AI_PROMETHEUS_URL: ${OBSERVE_AI_PROMETHEUS_URL-http://prometheus:9090}
+      OBSERVE_AI_ELASTICSEARCH_URL: ${OBSERVE_AI_ELASTICSEARCH_URL-http://elasticsearch:9200}
+      OBSERVE_AI_ELASTICSEARCH_PASSWORD: ${LOGS_READER_PASSWORD:-}
+      OBSERVE_AI_PHOENIX_URL: ${OBSERVE_AI_PHOENIX_URL-http://phoenix:6006}
+      OBSERVE_AI_PHOENIX_KEY_FILE: /tokens/phoenix-read
+    volumes: ['observe-data:/data', 'tokens:/tokens:ro']
     # The image has the same check, but Podman drops it when it builds an OCI image.
     healthcheck:
       test:
@@ -94,6 +101,7 @@ services:
       - --enable-feature=created-timestamp-zero-ingestion,promql-extended-range-selectors
     volumes:
       - ./prometheus:/etc/prometheus:ro
+      - ${SCRAPE_CONFIG_DIR:-./prometheus/scrape.d}:/etc/prometheus/scrape.d:ro
       - tokens:/tokens:ro
       - prometheus-data:/prometheus
     depends_on:
@@ -119,8 +127,9 @@ services:
       LOGS_READER_PASSWORD: ${LOGS_READER_PASSWORD:?run ./init.sh first}
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ${GRAFANA_DASHBOARDS_DIR:-./grafana/extra}:/var/lib/grafana/extra:ro
     healthcheck:
       test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/api/health']
       interval: 10s
@@ -145,8 +154,8 @@ services:
     environment:
       discovery.type: single-node
       xpack.security.enabled: 'true'
-      # Plain HTTP inside the stack's own network; Kibana and Logstash are the
-      # only clients and the port is not published.
+      # Plain HTTP inside the stack's own network; its services are the only
+      # clients and the port is not published.
       xpack.security.http.ssl.enabled: 'false'
       xpack.license.self_generated.type: basic
       ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?run ./init.sh first}
@@ -170,11 +179,12 @@ services:
     restart: 'no'
     image: elasticsearch:${ELASTIC_VERSION:-9.5.3}
     entrypoint: [bash, /stack/setup/logs.sh]
-    environment: &logs-secrets
+    environment:
       ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?run ./init.sh first}
       KIBANA_PASSWORD: ${KIBANA_PASSWORD:?run ./init.sh first}
       LOGS_WRITER_PASSWORD: ${LOGS_WRITER_PASSWORD:?run ./init.sh first}
       LOGS_READER_PASSWORD: ${LOGS_READER_PASSWORD:?run ./init.sh first}
+      LOGS_RETENTION: ${LOGS_RETENTION:-}
     volumes: ['.:/stack:ro']
     depends_on: { elasticsearch: { condition: service_healthy } }
     profiles: [logs]
@@ -214,7 +224,7 @@ services:
       XPACK_SECURITY_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?run ./init.sh first}
       XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
       XPACK_REPORTING_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
-      SERVER_PUBLICBASEURL: ${KIBANA_PUBLIC_URL:-http://127.0.0.1:4993}
+      SERVER_PUBLICBASEURL: ${KIBANA_PUBLIC_URL:-http://127.0.0.1:${KIBANA_PORT:-4993}}
       TELEMETRY_OPTIN: 'false'
     volumes: ['kibana-data:/usr/share/kibana/data']
     depends_on: { logs-setup: { condition: service_completed_successfully } }
@@ -233,7 +243,7 @@ services:
     restart: 'no'
     image: elasticsearch:${ELASTIC_VERSION:-9.5.3}
     entrypoint: [bash, /stack/setup/kibana.sh]
-    environment: *logs-secrets
+    environment: { ELASTIC_PASSWORD: '${ELASTIC_PASSWORD:?run ./init.sh first}' }
     volumes: ['.:/stack:ro']
     depends_on: { kibana: { condition: service_healthy } }
     profiles: [logs]
@@ -270,6 +280,21 @@ services:
     volumes: ['phoenix-data:/mnt/data']
     profiles: [traces]
 
+  # Makes the read-only key that the dashboard uses, once.
+  traces-setup:
+    <<: *app
+    restart: 'no'
+    command: [node, /setup/traces.mjs]
+    environment:
+      PHOENIX_URL: http://phoenix:6006
+      PHOENIX_ADMIN_SECRET: ${PHOENIX_ADMIN_SECRET:?run ./init.sh first}
+      KEY_FILE: /tokens/phoenix-read
+    volumes:
+      - tokens:/tokens
+      - ./setup:/setup:ro
+    depends_on: [phoenix]
+    profiles: [traces]
+
   # ── Summaries by a local model ────────────────────────────────────────────
   digest:
     <<: *app
@@ -288,6 +313,19 @@ services:
     depends_on:
       tokens: { condition: service_completed_successfully }
     profiles: [digest]
+
+  # ── Verdicts on the traces ────────────────────────────────────────────────
+  # Runs once, when you ask: docker compose run --rm evaluate
+  evaluate:
+    <<: *app
+    restart: 'no'
+    entrypoint: [node, /app/collectors/evaluate.mjs]
+    environment:
+      PHOENIX_URL: http://phoenix:6006
+      PHOENIX_API_KEY: ${PHOENIX_ADMIN_SECRET:?run ./init.sh first}
+      EVALUATE_PROJECT: ${EVALUATE_PROJECT:-}
+      EVALUATE_CONTEXT_WINDOWS: ${EVALUATE_CONTEXT_WINDOWS:-}
+    profiles: [evaluate]
 
 networks:
   default:

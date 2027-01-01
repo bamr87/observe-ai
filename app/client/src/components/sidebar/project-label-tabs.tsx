@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { ProviderList } from '@/agents/codex/conversation'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { useUIStore } from '@/stores/ui-store'
 import { ProjectList } from './project-list'
@@ -16,6 +18,9 @@ export function ProjectLabelTabs({ collapsed }: ProjectLabelTabsProps) {
   const sidebarTab = useUIStore((s) => s.sidebarTab)
   const setSidebarTab = useUIStore((s) => s.setSidebarTab)
 
+  const [byProvider, setByProvider] = useState(
+    new URLSearchParams(window.location.search).get('conversation') === '1',
+  )
   if (collapsed) {
     // Narrow sidebar: render whichever view is active, without the tab
     // strip. Users rely on the icons themselves (Folder vs Tag) to
@@ -25,11 +30,17 @@ export function ProjectLabelTabs({ collapsed }: ProjectLabelTabsProps) {
 
   return (
     <Tabs
-      value={sidebarTab}
-      onValueChange={(v) => setSidebarTab(v as 'projects' | 'labels')}
+      value={byProvider ? 'providers' : sidebarTab}
+      onValueChange={(v) => {
+        setByProvider(v === 'providers')
+        if (v === 'projects' || v === 'labels') setSidebarTab(v)
+      }}
       className="flex flex-col"
     >
       <TabsList className="w-full mt-2 h-7">
+        <TabsTrigger value="providers" className="flex-1 text-xs">
+          Providers
+        </TabsTrigger>
         <TabsTrigger value="projects" className="flex-1 text-xs">
           Projects
         </TabsTrigger>
@@ -37,6 +48,9 @@ export function ProjectLabelTabs({ collapsed }: ProjectLabelTabsProps) {
           Labels
         </TabsTrigger>
       </TabsList>
+      <TabsContent value="providers" className="mt-1">
+        <ProviderList />
+      </TabsContent>
       <TabsContent value="projects" className="mt-1">
         <ProjectList collapsed={false} />
       </TabsContent>

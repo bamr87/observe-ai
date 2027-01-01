@@ -7,6 +7,9 @@ import { useTheme } from '@/components/theme-provider'
 import { ProjectLabelTabs } from './project-label-tabs'
 import { PinnedSessions } from './pinned-sessions'
 import { AccountMenu } from './account-menu'
+import { ReviewLink } from '../main-panel/review'
+import { ObservationLinks } from '../main-panel/observability'
+import { MachinesLink } from './machines-link'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { SettingsModal } from '@/components/settings/settings-modal'
@@ -100,6 +103,9 @@ export function Sidebar({ connected }: SidebarProps) {
 
       <Separator />
       <AccountMenu collapsed={sidebarCollapsed} />
+      <MachinesLink collapsed={sidebarCollapsed} />
+      <ReviewLink collapsed={sidebarCollapsed} />
+      <ObservationLinks collapsed={sidebarCollapsed} />
       <Separator />
 
       {/* Content */}

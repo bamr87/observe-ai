@@ -4,7 +4,8 @@ global:
 
 rule_files: [/etc/prometheus/rules.yml]
 
-# More targets: put a file with a `scrape_configs:` list in scrape.d.
+# More targets: put a file with a `scrape_configs:` list in scrape.d, or in the
+# folder that SCRAPE_CONFIG_DIR names.
 scrape_config_files: [/etc/prometheus/scrape.d/*.yml]
 
 scrape_configs:

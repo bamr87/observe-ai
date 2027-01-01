@@ -1,6 +1,7 @@
 // app/server/src/storage/types.ts
 
 import type { Filter } from '../types'
+import type { MachineStore } from '../machines/store'
 
 export class DuplicateEventSignatureError extends Error {
   constructor(public readonly signatureHash: string) {
@@ -70,7 +71,24 @@ export interface AgentPatch {
   agent_type?: string | null
 }
 
+export interface ActivityBucket {
+  sessionId: string
+  bucket: number
+  events: number
+  tools: number
+  failures: number
+  prompts: number
+}
+
 export interface EventStore {
+  getActivityBuckets(
+    start: number,
+    step: number,
+    bins: number,
+    limit: number,
+  ): Promise<ActivityBucket[]>
+  /** The tenant's machines, in the same database. */
+  readonly machines: MachineStore
   createProject(slug: string, name: string): Promise<number>
   getProjectById(id: number): Promise<any | null>
   getProjectBySlug(slug: string): Promise<any | null>
@@ -139,6 +157,12 @@ export interface EventStore {
   getSessionById(sessionId: string): Promise<any | null>
   /** The session's own columns. getSessionById also counts its events, which takes time. */
   getSessionRow(sessionId: string): Promise<any | null>
+  /** One session's columns with its project's names, or those of the sessions active
+   *  since a time, newest first. Counts nothing, so a long session costs no more. */
+  getSessionHeads(query: { id: string } | { since: number; limit: number }): Promise<any[]>
+  /** The classes of a session's agents, its main agent's first. */
+  getAgentClasses(sessionId: string): Promise<string[]>
+  countEvents(sessionId: string): Promise<number>
   getSessionTranscriptPath(sessionId: string): Promise<string | null>
   getAgentById(agentId: string): Promise<any | null>
   getSessionsWithPendingNotifications(sinceTs: number): Promise<any[]>

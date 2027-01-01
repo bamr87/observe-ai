@@ -14,6 +14,7 @@ import { api } from '@/lib/api-client'
 export function useWindowedSessions(windowMs: number, limit = 250) {
   return useQuery({
     queryKey: ['recent-sessions', 'window', windowMs, limit],
+    refetchInterval: 30000,
     queryFn: () => api.getRecentSessions(limit, Date.now() - windowMs),
   })
 }

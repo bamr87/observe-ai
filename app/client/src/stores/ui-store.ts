@@ -100,13 +100,33 @@ export function parseView(view: string): {
   return { scope: 'global', name: body, target }
 }
 
+/** `#/~machines` and `#/~machines/<name>`. No project slug starts with a tilde. */
+const MACHINES_RX = /^\/~machines(?:\/([^/]*))?$/
+export const machinesHash = (name: string) =>
+  name ? `#/~machines/${encodeURIComponent(name)}` : '#/~machines'
+
+/** The machine on screen, '' for the list of machines, null for any other page. */
+function parseMachines(): string | null {
+  const m = MACHINES_RX.exec(window.location.hash.slice(1))
+  return m ? safeDecode(m[1] ?? '') : null
+}
+
+function observationPage() {
+  if (window.location.hash === '#/~review') return 'review' as const
+  if (window.location.hash === '#/~insights') return 'insights' as const
+  if (window.location.hash === '#/~telemetry') return 'telemetry' as const
+  return null
+}
+
 function parseHash(): {
   projectSlug: string | null
   sessionId: string | null
   view: string | null
 } {
   const hash = window.location.hash.slice(1)
-  if (!hash || hash === '/') return { projectSlug: null, sessionId: null, view: null }
+  if (!hash || hash === '/' || parseMachines() !== null || observationPage()) {
+    return { projectSlug: null, sessionId: null, view: null }
+  }
 
   // Strip the trailing :view suffix (only one `:` per URL by convention).
   let view: string | null = null
@@ -139,12 +159,22 @@ let suppressHashPush = false
 
 function updateHash(projectSlug: string | null, sessionId: string | null, view: string | null) {
   if (suppressHashPush) return
+  // Going anywhere else leaves the machines, home included.
+  const leaving = parseMachines() !== null || observationPage() !== null
+  if (leaving) useUIStore.setState({ machinesPage: null, observationPage: null })
   // No-op guard: opening the same modal twice (or re-pushing the same URL
   // during a redundant set) would otherwise pollute the history stack. Compare
   // the parsed logical triple rather than raw strings — segments are encoded,
   // and the browser may normalize the stored hash differently than buildHash.
   const cur = parseHash()
-  if (cur.projectSlug === projectSlug && cur.sessionId === sessionId && cur.view === view) return
+  if (
+    !leaving &&
+    cur.projectSlug === projectSlug &&
+    cur.sessionId === sessionId &&
+    cur.view === view
+  ) {
+    return
+  }
   window.history.pushState(null, '', buildHash(projectSlug, sessionId, view))
 }
 
@@ -161,6 +191,11 @@ const DEFAULT_FILTER_STATE: SessionFilterState = {
 }
 
 interface UIState {
+  /** The machine on screen, '' for the list of machines, null for any other page. */
+  observationPage: 'insights' | 'telemetry' | 'review' | null
+  machinesPage: string | null
+  openMachines: (name: string) => void
+
   sidebarCollapsed: boolean
   sidebarWidth: number
   setSidebarCollapsed: (collapsed: boolean) => void
@@ -472,6 +507,20 @@ function computeViewFromState(state: {
 }
 
 export const useUIStore = create<UIState>((set, get) => ({
+  observationPage: observationPage(),
+  machinesPage: parseMachines(),
+  openMachines: (name) => {
+    // Out of the session or project first, which keeps its filters.
+    suppressHashPush = true
+    try {
+      get().setSelectedProject(null)
+    } finally {
+      suppressHashPush = false
+    }
+    window.history.pushState(null, '', machinesHash(name))
+    set({ machinesPage: name, observationPage: null })
+  },
+
   sidebarCollapsed: false,
   sidebarWidth: 260,
   setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
@@ -935,6 +984,7 @@ if (typeof window !== 'undefined') {
     // — the URL is already correct, pushing would wipe the forward stack
     suppressHashPush = true
     try {
+      useUIStore.setState({ machinesPage: parseMachines(), observationPage: observationPage() })
       if (projectSlug !== state.selectedProjectSlug) {
         // Browser navigation is authoritative. When the URL carries no
         // project (Home `#/` or a session-only `#/id`), clear the resolved

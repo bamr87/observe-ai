@@ -7,6 +7,8 @@ export type { ModelPricing } from './types'
 
 const MODELS_DEV_URL = 'https://models.dev/api.json'
 const TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
+/** After a failed fetch, use what there is for this long before asking again. */
+const RETRY_MS = 5 * 60 * 1000
 const CACHE_FILENAME = 'models-dev.json'
 
 interface CacheState {
@@ -49,7 +51,13 @@ export async function getModelsPricing(): Promise<Record<string, ModelPricing>> 
       return fromDisk.byModel
     }
 
-    if (config.offline) return fromDisk?.byModel ?? {}
+    // Remembered, because the file takes a while to parse and a list of sessions
+    // asks once for each of them.
+    const settleFor = (byModel: Record<string, ModelPricing>) => {
+      memCache = { byModel, fetchedAt: Date.now() - TTL_MS + RETRY_MS }
+      return byModel
+    }
+    if (config.offline) return settleFor(fromDisk?.byModel ?? {})
 
     // Stale or missing — refetch.
     try {
@@ -62,13 +70,9 @@ export async function getModelsPricing(): Promise<Record<string, ModelPricing>> 
       return byModel
     } catch (err) {
       console.warn('[models-pricing] fetch failed:', err)
-      // Fall back to whatever's on disk, even if stale.
-      if (fromDisk) {
-        memCache = fromDisk
-        return fromDisk.byModel
-      }
-      // Or whatever we had in memory before this attempt.
-      return memCache?.byModel ?? {}
+      // Fall back to whatever's on disk, even if stale, or to whatever we had in
+      // memory before this attempt.
+      return settleFor(fromDisk?.byModel ?? memCache?.byModel ?? {})
     }
   })().finally(() => {
     inFlight = null

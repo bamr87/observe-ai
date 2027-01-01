@@ -1,3 +1,4 @@
+import { canonicalEvents } from './codex/meter'
 // Shared event processing context.
 // Ensures a single EventStore processes events once, shared by
 // event-stream, activity-timeline, and any other consumers.
@@ -35,6 +36,7 @@ export function EventProcessingProvider({
   children: React.ReactNode
 }) {
   const storeRef = useRef<EventStore>(new EventStore())
+  const priorReview = useRef<unknown>(null)
   const dedupEnabled = useUIStore((s) => s.dedupEnabled)
 
   // Snapshot the compiled filter set the first time the filter store
@@ -50,6 +52,12 @@ export function EventProcessingProvider({
   }
 
   const value = useMemo(() => {
+    // A review can change values on existing IDs without appending rows.
+    const review = rawEvents?.find((e) => e.payload.flagged_fields)?.payload.flagged_fields
+    if (priorReview.current !== review) {
+      storeRef.current = new EventStore()
+      priorReview.current = review
+    }
     const store = storeRef.current
     store.setAgents(agents)
 
@@ -60,7 +68,11 @@ export function EventProcessingProvider({
       }
     }
 
-    const enriched = store.process(rawEvents, dedupEnabled, pinnedFiltersRef.current ?? [])
+    const enriched = store.process(
+      canonicalEvents(rawEvents),
+      dedupEnabled,
+      pinnedFiltersRef.current ?? [],
+    )
 
     return {
       events: enriched,

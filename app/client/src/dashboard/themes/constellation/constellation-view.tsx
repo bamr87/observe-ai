@@ -2,7 +2,8 @@ import { tenantStorage } from '@/lib/tenant'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useUIStore } from '@/stores/ui-store'
 import { useNotificationStore } from '@/components/sidebar/notification-indicator'
-import { useWindowedSessions } from '@/hooks/use-windowed-sessions'
+import { useExplorer, setWindow, agentsOf, dateText } from '../../explorer'
+import { RankedSessions } from './ranked-sessions'
 import type { DashboardThemeProps } from '../../types'
 import type { RecentSession } from '@/types'
 import {
@@ -17,7 +18,8 @@ import {
 import { PALETTES, parseColor, resolvePaletteId, tempColor, type RGB } from './palettes'
 import { DrillIn } from './drill-in'
 import {
-  DEFAULT_WINDOW_MS,
+  ZOOM_MIN_VIEW,
+  ZOOM_MAX_VIEW,
   DEFAULT_VIEW_H,
   windowPosToMs,
   windowMsToPos,
@@ -26,12 +28,10 @@ import {
   zoomPercent,
   fmtDuration,
 } from './scale'
-import { Settings } from 'lucide-react'
+import { Settings, Maximize, Minus, Plus, Pause, Play, Tags, PanelRight } from 'lucide-react'
 import './constellation.css'
 
 const PALETTE_STORAGE_KEY = 'observe-ai-constellation-palette'
-const WINDOW_STORAGE_KEY = 'observe-ai-constellation-window'
-const ZOOM_STORAGE_KEY = 'observe-ai-constellation-zoom'
 const COLLAPSED_STORAGE_KEY = 'observe-ai-constellation-collapsed'
 const DRAG_THRESH = 6 // px of movement before a press counts as a pan, not a click
 const BOUNDS_PAD = 140 // world-unit margin around content (star clamp + pan overscroll)
@@ -51,6 +51,8 @@ interface NodeMeta {
   baseR: number
   orbitDots: number
   lastActivity: number
+  session: RecentSession
+  intensity: number | undefined
 }
 
 interface NodeEls {
@@ -100,7 +102,22 @@ const DEFAULT_RGB = { cool: [91, 107, 130], warm: [250, 204, 21], hot: [249, 115
   hot: RGB
 }
 
-export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
+export function ConstellationView(props: DashboardThemeProps) {
+  const { sessions, onOpenSession, explorer } = props
+  const { windowMs, rail, color, labels } = useExplorer()
+  const [hovered, point] = useState<string | null>(null)
+  const [paused, pause] = useState(
+    () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+  )
+  const [fitMode, setFitMode] = useState(true)
+  const { search, agent, status, project } = useExplorer()
+  useEffect(() => {
+    setFitMode(true)
+  }, [search, agent, status, project, windowMs])
+  const volume = explorer.activity && color === 'volume'
+  const peak = Math.max(1, ...sessions.map((s) => explorer.volumes.get(s.id) ?? 0))
+  const highlight = hovered ? sessions.find((s) => s.id === hovered) : undefined
+  const hoverProject = highlight ? projectKeyOf(highlight) : null
   const containerRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const drillLayerRef = useRef<SVGGElement>(null)
@@ -112,18 +129,10 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
   const [reduced, setReduced] = useState(false)
   const [tau, setTau] = useState(90)
   const [focusedId, setFocusedId] = useState<string | null>(null)
-  const [windowMs, setWindowMs] = useState(
-    () => Number(tenantStorage.getItem(WINDOW_STORAGE_KEY)) || DEFAULT_WINDOW_MS,
-  )
-  const [viewH, setViewH] = useState(
-    () => Number(tenantStorage.getItem(ZOOM_STORAGE_KEY)) || DEFAULT_VIEW_H,
-  )
+  const [viewH, setViewH] = useState(DEFAULT_VIEW_H)
   const [collapsed, setCollapsed] = useState(
-    () => tenantStorage.getItem(COLLAPSED_STORAGE_KEY) === '1',
+    () => tenantStorage.getItem(COLLAPSED_STORAGE_KEY) !== '0',
   )
-
-  // The constellation renders an activity window, not the host's recent-30.
-  const { data: sessions = [], isLoading } = useWindowedSessions(windowMs)
 
   // Attention flags from the global notification store (pending && !dismissed).
   const pending = useNotificationStore((s) => s.pending)
@@ -145,8 +154,12 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
         baseR: radius(s.eventCount),
         orbitDots: Math.min(Math.max((s.agentCount ?? 1) - 1, 0), 6),
         lastActivity: s.lastActivity,
+        session: s,
+        intensity: volume
+          ? Math.log1p(explorer.volumes.get(s.id) ?? 0) / Math.log1p(peak)
+          : undefined,
       })),
-    [sessions],
+    [sessions, volume, explorer.volumes, peak],
   )
 
   // Pack project wells, sized by aggregate recency heat (busiest = biggest,
@@ -236,16 +249,57 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
   }, [])
 
   // Zoom: resize the camera when the zoom slider changes (the loop eases the
-  // viewBox toward it, so zoom animates smoothly). Persist the choice.
+  // viewBox toward it, so zoom animates smoothly).
   // NOT gated on camInited — a window change clears that flag to force a
   // recenter, and gating here would silently swallow zoom in that interval.
   // Resizing camRef is always safe: the loop follows it, and the pending
   // recenter re-derives its size from camSize() (this viewH).
   useEffect(() => {
     viewHRef.current = viewH
-    tenantStorage.setItem(ZOOM_STORAGE_KEY, String(viewH))
+
     camRef.current = clampCam({ ...camRef.current, ...camSize() }, worldBoundsRef.current)
   }, [viewH, camSize])
+
+  const fit = useCallback(
+    (b: Bounds) => {
+      const { w, h } = containerSizeRef.current
+      if (!w || !h || b.maxX === b.minX) return
+      const height = Math.max(b.maxY - b.minY + 230, ((b.maxX - b.minX + 230) * h) / w)
+      const next = Math.max(540, height * 1.07)
+      setViewH(next)
+      viewHRef.current = next
+      camRef.current = { cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2, ...camSize() }
+    },
+    [camSize],
+  )
+  const zoom = useCallback((value: number, x = 0, y = 0) => {
+    const c = camRef.current
+    const h = clampNum(value, ZOOM_MIN_VIEW, Math.max(ZOOM_MAX_VIEW, c.h))
+    const w = (c.w * h) / c.h
+    camRef.current = clampCam(
+      { w, h, cx: c.cx + (c.w - w) * x, cy: c.cy + (c.h - h) * y },
+      worldBoundsRef.current,
+    )
+    setFitMode(false)
+    setViewH(h)
+  }, [])
+  useEffect(() => {
+    const svg = svgRef.current
+    if (!svg) return
+    const wheel = (e: WheelEvent) => {
+      if (focusedRef.current || e.ctrlKey || e.metaKey) return
+      e.preventDefault()
+      const b = svg.getBoundingClientRect()
+      zoom(
+        camRef.current.h *
+          Math.exp(clampNum(e.deltaY * (e.deltaMode ? 16 : 1) * 0.0016, -0.4, 0.4)),
+        (e.clientX - b.left) / b.width - 0.5,
+        (e.clientY - b.top) / b.height - 0.5,
+      )
+    }
+    svg.addEventListener('wheel', wheel, { passive: false })
+    return () => svg.removeEventListener('wheel', wheel)
+  }, [zoom])
 
   // Measure the container for px↔world conversion and camera aspect.
   useEffect(() => {
@@ -253,28 +307,47 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
     if (!el) return
     const measure = () => {
       containerSizeRef.current = { w: el.clientWidth, h: el.clientHeight }
+      camRef.current = clampCam({ ...camRef.current, ...camSize() }, worldBoundsRef.current)
+      if (fitMode) fit(worldBoundsRef.current)
     }
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [fitMode, fit, camSize])
 
   // Keep sim ↔ node list in sync; spawn new stars near their well centre.
   useEffect(() => {
     const wellByKey = new Map(wells.map((w) => [w.key, w]))
+    const previous = wellByKeyRef.current
     wellByKeyRef.current = wellByKey
     const sim = simRef.current
     const live = new Set(nodes.map((n) => n.id))
     for (const id of [...sim.keys()]) if (!live.has(id)) sim.delete(id)
-    for (const n of nodes) {
+    const ranks = new Map<string, number>()
+    const projectSize = new Map<string, number>()
+    for (const n of nodes) projectSize.set(n.projectKey, (projectSize.get(n.projectKey) ?? 0) + 1)
+    for (const n of [...nodes].sort((a, b) => a.id.localeCompare(b.id))) {
+      const rank = ranks.get(n.projectKey) ?? 0
+      ranks.set(n.projectKey, rank + 1)
+      const count = projectSize.get(n.projectKey) ?? 1
+      const fraction = count === 1 ? 0 : Math.sqrt((rank + 0.5) / count)
+      const angle = 2.399963 * rank
       const w = wellByKey.get(n.projectKey)
-      if (!sim.has(n.id)) {
+      const existing = sim.get(n.id)
+      // A spread-out initial layout also works when motion is disabled.
+      const old = previous.get(n.projectKey)
+      if (
+        !existing ||
+        existing.projectKey !== n.projectKey ||
+        (paused && (!old || !w || Math.hypot(old.cx - w.cx, old.cy - w.cy) > 5))
+      ) {
         sim.set(n.id, {
           id: n.id,
-          x: (w ? w.cx : 0) + (Math.random() - 0.5) * 120,
-          y: (w ? w.cy : 0) + (Math.random() - 0.5) * 120,
+          x: (w?.cx ?? 0) + Math.cos(angle) * fraction * (w?.r ?? 60) * 0.82,
+          y: (w?.cy ?? 0) + Math.sin(angle) * fraction * (w?.r ?? 60) * 0.82,
+          radialFraction: fraction,
           vx: 0,
           vy: 0,
           projectKey: n.projectKey,
@@ -286,12 +359,13 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
         const s = sim.get(n.id)!
         s.projectKey = n.projectKey
         s.baseR = n.baseR
+        s.radialFraction = fraction
       }
     }
     nodesRef.current = nodes
     simListRef.current = nodes.map((n) => sim.get(n.id)!).filter(Boolean)
     orbitIdsRef.current = new Set(nodes.filter((n) => n.orbitDots > 0).map((n) => n.id))
-  }, [nodes, wells])
+  }, [nodes, wells, paused])
 
   // Update world bounds + camera on layout changes; center on the busiest well once.
   useEffect(() => {
@@ -303,6 +377,7 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
       maxY: worldBounds.maxY + BOUNDS_PAD,
     }
     if (!wells.length) return
+    if (fitMode) fit(worldBounds)
     const busiest = wells.reduce((m, w) => (w.r > m.r ? w : m), wells[0])
     const size = camSize()
     if (!camInitedRef.current) {
@@ -314,7 +389,7 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
       // keep current pan valid against the new bounds/size
       camRef.current = clampCam({ ...camRef.current, ...size }, worldBounds)
     }
-  }, [wells, worldBounds, camSize])
+  }, [wells, worldBounds, camSize, fitMode, fit])
 
   // Recompute cached palette RGBs whenever the palette changes.
   useEffect(() => {
@@ -351,7 +426,13 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
     let raf = 0
     const hasOrbit = (n: SimNode) => orbitIdsRef.current.has(n.id)
 
-    const frame = () => {
+    let last = -Infinity
+    const frame = (ts: number) => {
+      if (ts - last < (nodesRef.current.length > 250 ? 65 : 30)) {
+        raf = requestAnimationFrame(frame)
+        return
+      }
+      last = ts
       const now = Date.now()
       const activityAt = useUIStore.getState().sessionActivityAt
       const flagged = flaggedRef.current
@@ -367,7 +448,7 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
         s.attention = flagged.has(m.id)
       }
 
-      if (!focusedRef.current) {
+      if (!focusedRef.current && !paused) {
         stepSimulation(simListRef.current, wellByKeyRef.current, hasOrbit, paddedBoundsRef.current)
       }
 
@@ -375,7 +456,7 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
       const target =
         focusedRef.current && drillBoxRef.current ? drillBoxRef.current : camViewBox(camRef.current)
       const vb = viewRef.current
-      if (draggingRef.current && !focusedRef.current) {
+      if (paused || reduced || (draggingRef.current && !focusedRef.current)) {
         for (let i = 0; i < 4; i++) vb[i] = target[i]
         svgRef.current?.setAttribute('viewBox', vb.join(' '))
       } else {
@@ -394,30 +475,32 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
         const s = sim.get(m.id)
         const els = elRef.current.get(m.id)
         if (!s || !els) continue
-        const h = s.heat
+        const h = m.intensity ?? s.heat
         const col = tempColor(h, cool, warm, hot)
         const r = m.baseR * (0.82 + 0.18 * h)
         els.g.style.transform = `translate(${s.x}px, ${s.y}px)`
-        els.g.style.opacity = s.attention ? '1' : (0.2 + 0.8 * h).toFixed(3)
+        els.g.style.opacity = s.attention ? '1' : (0.74 + 0.26 * h).toFixed(3)
         if (els.core) {
           els.core.setAttribute('r', r.toFixed(2))
           els.core.setAttribute('fill', col)
           els.core.style.filter =
-            h > 0.06 ? `drop-shadow(0 0 ${(m.baseR * 0.7 * h).toFixed(1)}px ${col})` : 'none'
+            h > 0.6 && metas.length < 200
+              ? `drop-shadow(0 0 ${(m.baseR * 0.7 * h).toFixed(1)}px ${col})`
+              : 'none'
         }
         if (els.glow) {
           els.glow.setAttribute('fill', col)
-          els.glow.style.opacity = (0.5 * h).toFixed(3)
+          els.glow.style.opacity = (metas.length > 200 ? 0 : 0.26 * h).toFixed(3)
         }
-        if (els.pulseWrap) els.pulseWrap.style.opacity = Math.max(0, h - 0.06).toFixed(3)
-        if (els.label) els.label.style.opacity = (0.28 + 0.55 * h).toFixed(3)
+        if (els.pulseWrap) els.pulseWrap.style.opacity = Math.max(0, s.heat - 0.06).toFixed(3)
+        if (els.label) els.label.style.opacity = (0.8 + 0.2 * h).toFixed(3)
       }
 
       raf = requestAnimationFrame(frame)
     }
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
-  }, [])
+  }, [paused, reduced])
 
   // ---- tooltip ----
   const showTooltip = (e: React.MouseEvent, m: NodeMeta) => {
@@ -440,11 +523,22 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
     t.replaceChildren(
       el('div', 'cst-tt-slug', m.slug),
       row('project', m.projectName),
-      row('subagents', String(m.orbitDots)),
+      row('agents', agentsOf(m.session).join(', ')),
+      row('agent count', String(m.session.agentCount ?? '—')),
+      row('total events', m.session.eventCount?.toLocaleString() ?? '—'),
+      ...(explorer.activity
+        ? [row('window events', (explorer.volumes.get(m.id) ?? 0).toLocaleString())]
+        : []),
+      row('last active', dateText(m.lastActivity)),
       ...(flagged ? [el('div', 'cst-tt-attn', '● needs attention')] : []),
     )
+    t.style.left =
+      Math.max(4, Math.min(e.clientX + 10, window.innerWidth - t.offsetWidth - 8)) + 'px'
+    t.style.top =
+      Math.max(4, Math.min(e.clientY + 16, window.innerHeight - t.offsetHeight - 8)) + 'px'
   }
   const hideTooltip = () => {
+    point(null)
     if (tooltipRef.current) tooltipRef.current.style.opacity = '0'
   }
 
@@ -470,6 +564,19 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
 
   useEffect(() => () => useUIStore.getState().clearPreviewSession(), [])
 
+  useEffect(() => {
+    if (!focusedId) return
+    if (!sessions.some((s) => s.id === focusedId)) {
+      unfocus()
+      return
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') unfocus()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [focusedId, sessions, unfocus])
+
   // ---- pan (drag the canvas) ----
   const onPointerDown = (e: React.PointerEvent) => {
     if (focusedRef.current) return
@@ -493,6 +600,8 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
     if (!movedRef.current) {
       if (Math.abs(dx) + Math.abs(dy) <= DRAG_THRESH) return // still a click, not a pan
       movedRef.current = true
+      setFitMode(false)
+      hideTooltip()
       svgRef.current?.setPointerCapture?.(e.pointerId)
       capturedRef.current = true
       if (svgRef.current) svgRef.current.style.cursor = 'grabbing'
@@ -535,8 +644,7 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
     tenantStorage.setItem(PALETTE_STORAGE_KEY, id)
   }
   const onWindowChange = (ms: number) => {
-    setWindowMs(ms)
-    tenantStorage.setItem(WINDOW_STORAGE_KEY, String(ms))
+    setWindow(ms)
     // The visible projects change with the window — recenter on the next pack.
     camInitedRef.current = false
   }
@@ -548,168 +656,256 @@ export function ConstellationView({ onOpenSession }: DashboardThemeProps) {
     })
   }
 
-  if (!isLoading && sessions.length === 0) {
-    return (
-      <div className="constellation flex items-center justify-center" data-palette={paletteId}>
-        <div className="text-sm" style={{ color: 'var(--c-muted)' }}>
-          No sessions active in the last 24 hours.
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div
-      ref={containerRef}
-      data-palette={paletteId}
-      className={
-        'constellation' +
-        (focusedId ? ' constellation--focused' : '') +
-        (reduced ? ' constellation--reduced' : '')
-      }
-    >
-      <svg
-        ref={svgRef}
-        className="constellation__svg"
-        viewBox="-800 -500 1600 1000"
-        preserveAspectRatio="xMidYMid slice"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onClick={onBackgroundClick}
-        onDoubleClick={() => !focusedId && recenter()}
+    <div className="cst-layout">
+      <div
+        ref={containerRef}
+        data-palette={paletteId}
+        className={
+          'constellation' +
+          (focusedId ? ' constellation--focused' : '') +
+          (reduced || paused ? ' constellation--reduced' : '') +
+          (labels ? ' show-labels' : '')
+        }
       >
-        <g className="cst-field">
-          {wells.map((w) => {
-            const small = w.r < SMALL_WELL_R
-            return (
-              <g
-                key={w.key}
-                className="cst-well-g"
-                style={{ transform: `translate(${w.cx}px, ${w.cy}px)` }}
-              >
-                <circle className="cst-well" cx={0} cy={0} r={w.r} />
-                <circle className="cst-well-ring" cx={0} cy={0} r={w.r} />
-                <text
-                  className={'cst-well-label' + (small ? ' cst-well-label--small' : '')}
-                  x={0}
-                  y={-w.r - 10}
-                >
-                  {wellNames.get(w.key)}
-                </text>
-              </g>
-            )
-          })}
-          {nodes.map((m) => {
-            const orbitR = m.baseR + 16
-            const flagged = flaggedSet.has(m.id)
-            return (
-              <g
-                key={m.id}
-                ref={(g) => registerNode(m.id, g)}
-                className={'cst-star' + (focusedId === m.id ? ' cst-star--focused' : '')}
-                onMouseMove={(e) => !focusedId && showTooltip(e, m)}
-                onMouseLeave={hideTooltip}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  if (movedRef.current) {
-                    movedRef.current = false
-                    return
-                  }
-                  focus(m.id)
-                }}
-              >
-                <g className="cst-pulse-wrap" style={{ opacity: 0 }}>
-                  <circle className="cst-pulse" cx={0} cy={0} r={12} />
-                </g>
-                <circle
-                  className="cst-glow"
-                  cx={0}
-                  cy={0}
-                  r={m.baseR * 1.5}
-                  style={{ filter: 'blur(6px)', opacity: 0 }}
-                  fill="var(--c-cool)"
-                />
-                {m.orbitDots > 0 && (
-                  <>
-                    <circle className="cst-orbit-path" cx={0} cy={0} r={orbitR} />
-                    <g
-                      className="cst-orbit"
-                      style={{ animationDuration: `${11 + m.orbitDots * 3}s` }}
-                    >
-                      {Array.from({ length: m.orbitDots }).map((_, i) => {
-                        const a = (i / m.orbitDots) * Math.PI * 2
-                        const sx = Math.cos(a) * orbitR
-                        const sy = Math.sin(a) * orbitR
-                        return (
-                          <g key={i}>
-                            <line className="cst-edge" x1={0} y1={0} x2={sx} y2={sy} />
-                            <circle
-                              className="cst-sub"
-                              cx={sx}
-                              cy={sy}
-                              r={4.5}
-                              fill="var(--c-warm)"
-                            />
-                          </g>
-                        )
-                      })}
-                    </g>
-                  </>
-                )}
-                <circle className="cst-core" cx={0} cy={0} r={m.baseR} fill="var(--c-cool)" />
-                {flagged && (
-                  <>
-                    <circle className="cst-flare" cx={0} cy={0} r={15} />
-                    <circle className="cst-flare cst-flare--b" cx={0} cy={0} r={15} />
-                  </>
-                )}
-                <text className="cst-label" x={0} y={m.baseR + 13}>
-                  {m.slug}
-                </text>
-              </g>
-            )
-          })}
-        </g>
-        <g ref={drillLayerRef} className={'cst-drill' + (focusedId ? ' cst-drill--show' : '')} />
-      </svg>
-
-      {focusedId && focusedSim && (
-        <DrillIn
-          key={focusedId}
-          sessionId={focusedId}
-          slug={nodes.find((n) => n.id === focusedId)?.slug ?? focusedId.slice(0, 8)}
-          originX={focusedSim.x}
-          originY={focusedSim.y}
-          portalTarget={drillLayerRef.current}
-          onClose={unfocus}
-          onOpen={() => {
-            const s = sessions.find((x) => x.id === focusedId)
-            if (s) {
-              useUIStore.getState().clearPreviewSession()
-              onOpenSession(s)
+        <svg
+          ref={svgRef}
+          className="constellation__svg"
+          viewBox="-800 -500 1600 1000"
+          preserveAspectRatio="xMidYMid slice"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          aria-label="Session constellation"
+          onClick={onBackgroundClick}
+          onDoubleClick={() => {
+            if (!focusedId) {
+              setFitMode(true)
+              fit(worldBounds)
             }
           }}
-        />
-      )}
+        >
+          <g className="cst-field">
+            {wells.map((w) => {
+              const small = wells.length > 12 && w.r < SMALL_WELL_R
+              return (
+                <g
+                  key={w.key}
+                  className={'cst-well-g' + (hoverProject === w.key ? ' lit' : '')}
+                  onClick={(e) => {
+                    if (!movedRef.current && !focusedId) {
+                      e.stopPropagation()
+                      useExplorer.setState({ project: w.key })
+                      setFitMode(true)
+                    }
+                  }}
+                  style={{ transform: `translate(${w.cx}px, ${w.cy}px)` }}
+                >
+                  <circle className="cst-well" cx={0} cy={0} r={w.r} />
+                  <circle className="cst-well-ring" cx={0} cy={0} r={w.r} />
+                  <text
+                    className={'cst-well-label' + (small ? ' cst-well-label--small' : '')}
+                    x={0}
+                    y={-w.r - 10}
+                  >
+                    {wellNames.get(w.key)}
+                  </text>
+                </g>
+              )
+            })}
+            {nodes.map((m) => {
+              const orbitR = m.baseR + 16
+              const flagged = flaggedSet.has(m.id)
+              return (
+                <g
+                  key={m.id}
+                  ref={(g) => registerNode(m.id, g)}
+                  className={
+                    'cst-star' +
+                    (focusedId === m.id ? ' cst-star--focused' : '') +
+                    (hovered === m.id
+                      ? ' lit'
+                      : hoverProject && hoverProject !== m.projectKey
+                        ? ' dim'
+                        : '')
+                  }
+                  role="button"
+                  tabIndex={focusedId ? -1 : 0}
+                  aria-label={'Preview ' + m.slug + ' in ' + m.projectName}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      focus(m.id)
+                    }
+                  }}
+                  onFocus={() => point(m.id)}
+                  onBlur={hideTooltip}
+                  onMouseEnter={() => point(m.id)}
+                  onMouseMove={(e) => !focusedId && showTooltip(e, m)}
+                  onMouseLeave={hideTooltip}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (movedRef.current) {
+                      movedRef.current = false
+                      return
+                    }
+                    focus(m.id)
+                  }}
+                >
+                  <g className="cst-pulse-wrap" style={{ opacity: 0 }}>
+                    <circle className="cst-pulse" cx={0} cy={0} r={12} />
+                  </g>
+                  <circle
+                    className="cst-glow"
+                    cx={0}
+                    cy={0}
+                    r={m.baseR * 1.5}
+                    style={{ filter: 'blur(6px)', opacity: 0 }}
+                    fill="var(--c-cool)"
+                  />
+                  {m.orbitDots > 0 && (
+                    <>
+                      <circle className="cst-orbit-path" cx={0} cy={0} r={orbitR} />
+                      <g
+                        className="cst-orbit"
+                        style={{ animationDuration: `${11 + m.orbitDots * 3}s` }}
+                      >
+                        {Array.from({ length: m.orbitDots }).map((_, i) => {
+                          const a = (i / m.orbitDots) * Math.PI * 2
+                          const sx = Math.cos(a) * orbitR
+                          const sy = Math.sin(a) * orbitR
+                          return (
+                            <g key={i}>
+                              <line className="cst-edge" x1={0} y1={0} x2={sx} y2={sy} />
+                              <circle
+                                className="cst-sub"
+                                cx={sx}
+                                cy={sy}
+                                r={4.5}
+                                fill="var(--c-warm)"
+                              />
+                            </g>
+                          )
+                        })}
+                      </g>
+                    </>
+                  )}
+                  <circle className="cst-core" cx={0} cy={0} r={m.baseR} fill="var(--c-cool)" />
+                  {flagged && (
+                    <>
+                      <circle className="cst-flare" cx={0} cy={0} r={15} />
+                      <circle className="cst-flare cst-flare--b" cx={0} cy={0} r={15} />
+                    </>
+                  )}
+                  <text className="cst-label" x={0} y={m.baseR + 13}>
+                    {m.slug}
+                  </text>
+                </g>
+              )
+            })}
+          </g>
+          <g ref={drillLayerRef} className={'cst-drill' + (focusedId ? ' cst-drill--show' : '')} />
+        </svg>
 
-      <ConstellationControls
-        collapsed={collapsed}
-        onToggleCollapsed={onToggleCollapsed}
-        paletteId={paletteId}
-        onPalette={selectPalette}
-        windowMs={windowMs}
-        onWindow={onWindowChange}
-        viewH={viewH}
-        onZoom={setViewH}
-        reduced={reduced}
-        onReduced={setReduced}
-        tau={tau}
-        onTau={setTau}
-        onRecenter={recenter}
-      />
+        {focusedId && focusedSim && (
+          <DrillIn
+            key={focusedId}
+            sessionId={focusedId}
+            slug={nodes.find((n) => n.id === focusedId)?.slug ?? focusedId.slice(0, 8)}
+            originX={focusedSim.x}
+            originY={focusedSim.y}
+            portalTarget={drillLayerRef.current}
+            onClose={unfocus}
+            onOpen={() => {
+              const s = sessions.find((x) => x.id === focusedId)
+              if (s) {
+                useUIStore.getState().clearPreviewSession()
+                onOpenSession(s)
+              }
+            }}
+          />
+        )}
 
-      <div className="cst-tooltip" ref={tooltipRef} />
+        {!focusedId && (
+          <>
+            <div className="cst-key">
+              <button
+                title="Switch between recent activity and event volume"
+                onClick={() =>
+                  useExplorer.setState({ color: color === 'volume' ? 'recent' : 'volume' })
+                }
+              >
+                {volume ? 'Window events' : 'Recency'} ⇄
+              </button>
+              <span>{volume ? '0' : 'Idle'}</span>
+              <i />
+              <span>{volume ? peak.toLocaleString() : 'Live'}</span>
+            </div>
+            <div className="cst-tools">
+              <button title="Zoom in" aria-label="Zoom in" onClick={() => zoom(viewH / 1.3)}>
+                <Plus size={15} />
+              </button>
+              <span>{zoomPercent(viewH)}%</span>
+              <button title="Zoom out" aria-label="Zoom out" onClick={() => zoom(viewH * 1.3)}>
+                <Minus size={15} />
+              </button>
+              <button
+                title="Fit all projects"
+                aria-label="Fit all projects"
+                onClick={() => {
+                  setFitMode(true)
+                  fit(worldBounds)
+                }}
+              >
+                <Maximize size={15} />
+              </button>
+              <button
+                aria-pressed={paused}
+                title={paused ? 'Resume motion' : 'Pause motion'}
+                aria-label={paused ? 'Resume motion' : 'Pause motion'}
+                onClick={() => pause(!paused)}
+              >
+                {paused ? <Play size={15} /> : <Pause size={15} />}
+              </button>
+              <button
+                aria-pressed={labels}
+                title="Session labels"
+                aria-label="Session labels"
+                onClick={() => useExplorer.setState({ labels: !labels })}
+              >
+                <Tags size={15} />
+              </button>
+              <button
+                aria-pressed={rail}
+                title="Session panel"
+                aria-label="Session panel"
+                onClick={() => useExplorer.setState({ rail: !rail })}
+              >
+                <PanelRight size={15} />
+              </button>
+            </div>
+            <ConstellationControls
+              collapsed={collapsed}
+              onToggleCollapsed={onToggleCollapsed}
+              paletteId={paletteId}
+              onPalette={selectPalette}
+              windowMs={windowMs}
+              onWindow={onWindowChange}
+              viewH={viewH}
+              onZoom={(v) => zoom(v)}
+              reduced={reduced}
+              onReduced={setReduced}
+              tau={tau}
+              onTau={setTau}
+              onRecenter={recenter}
+            />
+          </>
+        )}
+
+        <div className="cst-tooltip" ref={tooltipRef} />
+      </div>
+      {rail && <RankedSessions {...props} point={point} hovered={hovered} preview={focus} />}
     </div>
   )
 }
@@ -745,6 +941,13 @@ function ConstellationControls({
   onTau,
   onRecenter,
 }: ControlsProps) {
+  // Commit on release so a refetch cannot unmount an active range input.
+  const [draft, setDraft] = useState<number>()
+  const applyWindow = () => {
+    if (draft == null) return
+    onWindow(draft)
+    setDraft(undefined)
+  }
   return (
     <div className={'cst-panel cst-controls' + (collapsed ? ' cst-controls--collapsed' : '')}>
       <button
@@ -777,10 +980,13 @@ function ConstellationControls({
               min={0}
               max={1}
               step={0.001}
-              value={windowMsToPos(windowMs)}
-              onChange={(e) => onWindow(windowPosToMs(Number(e.target.value)))}
+              value={windowMsToPos(draft ?? windowMs)}
+              onChange={(e) => setDraft(windowPosToMs(Number(e.target.value)))}
+              onPointerUp={applyWindow}
+              onKeyUp={applyWindow}
+              onBlur={applyWindow}
             />
-            <span>{fmtDuration(windowMs)}</span>
+            <span>{fmtDuration(draft ?? windowMs)}</span>
           </div>
           <div className="cst-slider">
             <label htmlFor="cst-zoom">zoom</label>
@@ -818,7 +1024,10 @@ function ConstellationControls({
               Recenter
             </button>
           </div>
-          <div className="cst-meta">drag to pan · double-click to recenter</div>
+          <div className="cst-meta">
+            Drag to pan · scroll to zoom · double-click to fit. Select a project to filter, or a
+            star to preview. Size shows lifetime events.
+          </div>
         </div>
       )}
     </div>

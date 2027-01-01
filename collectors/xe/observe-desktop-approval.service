@@ -1,0 +1,15 @@
+[Unit]
+Description=Confirm Observe AI viewer sign-in on the Deck desktop
+After=graphical-session-pre.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -B %h/.local/share/agents-observe/xe/desktop-approval.py
+Restart=always
+RestartSec=15
+UMask=0077
+TimeoutStopSec=4
+
+[Install]
+WantedBy=graphical-session.target

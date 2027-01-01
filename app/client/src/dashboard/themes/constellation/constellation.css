@@ -490,3 +490,176 @@
     animation: none !important;
   }
 }
+
+.cst-layout {
+  display: flex;
+  height: 100%;
+  position: relative;
+}
+.cst-layout .constellation {
+  flex: 1;
+  min-width: 0;
+}
+.cst-layout .constellation__svg {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--c-dots) 50%, transparent) 0.9px,
+    transparent 1px
+  );
+  background-size: 20px 20px;
+}
+.cst-layout .cst-well-label {
+  font-size: 16px;
+  font-weight: 600;
+  fill: var(--c-fg);
+  paint-order: stroke;
+  stroke: var(--c-bg);
+  stroke-width: 5px;
+}
+.cst-layout .cst-label {
+  paint-order: stroke;
+  stroke: var(--c-bg);
+  stroke-width: 4px;
+  font-size: 13px;
+}
+.cst-well-g {
+  cursor: zoom-in;
+}
+.cst-well-g:is(:hover, .lit) .cst-well-ring {
+  stroke: var(--c-warm);
+  opacity: 1;
+  stroke-width: 1.8;
+}
+.cst-well-g:is(:hover, .lit) .cst-well-label {
+  opacity: 1;
+  fill: var(--c-warm);
+}
+.cst-star.lit .cst-core,
+.cst-star:focus-visible .cst-core {
+  stroke: white;
+  stroke-width: 4px;
+  filter: drop-shadow(0 0 9px white) !important;
+}
+.cst-star.dim {
+  opacity: 0.22 !important;
+}
+.constellation:not(.show-labels) .cst-star:not(.lit) .cst-label,
+.cst-star--focused .cst-label {
+  display: none;
+}
+.cst-star.lit,
+.cst-star.lit .cst-label {
+  opacity: 1 !important;
+}
+.cst-layout .cst-glow,
+.cst-layout .cst-pulse,
+.cst-layout .cst-orbit,
+.cst-layout .cst-orbit-path {
+  pointer-events: none;
+}
+.cst-layout .cst-tooltip {
+  max-width: min(310px, 90vw);
+  overflow-wrap: anywhere;
+}
+.cst-tools,
+.cst-key {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  background: var(--c-panel);
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  backdrop-filter: blur(10px);
+  font-size: 11px;
+  gap: 3px;
+  z-index: 3;
+}
+.cst-tools {
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.cst-tools button,
+.cst-key button {
+  padding: 8px;
+  border-radius: 6px;
+}
+.cst-tools button:hover,
+.cst-key button:hover,
+.cst-tools button[aria-pressed='true'] {
+  background: var(--c-border);
+  color: var(--c-warm);
+}
+.cst-tools span {
+  min-width: 38px;
+  text-align: center;
+}
+.cst-key {
+  left: 12px;
+  top: 12px;
+  padding: 2px 10px 2px 2px;
+  gap: 6px;
+}
+.cst-key i {
+  width: 60px;
+  height: 7px;
+  background: linear-gradient(90deg, var(--c-cool), var(--c-warm), var(--c-hot));
+  border-radius: 4px;
+}
+.cst-rail {
+  width: clamp(222px, 23%, 320px);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+}
+.cst-rail header {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.cst-rail header span {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.cst-rank {
+  height: 78px;
+  position: absolute;
+  width: 100%;
+  top: 0;
+  display: flex;
+  padding-left: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.cst-rank button {
+  text-align: left;
+}
+.cst-rank button:last-child {
+  padding: 0 10px;
+  color: var(--muted-foreground);
+}
+.cst-rank:is(.is-hovered, :focus-within, :hover) {
+  background: color-mix(in srgb, #14b8a6 10%, transparent);
+  box-shadow: inset 3px 0 #14b8a6;
+}
+.cst-rank button:hover {
+  color: var(--ex-teal);
+}
+.cst-rank .ex-strip {
+  height: 10px;
+}
+@container (max-width:670px) {
+  .cst-layout {
+    flex-direction: column;
+  }
+  .cst-rail {
+    height: 34%;
+    width: 100%;
+    border-top: 1px solid var(--border);
+  }
+  .cst-rail header {
+    padding: 6px 12px;
+  }
+}

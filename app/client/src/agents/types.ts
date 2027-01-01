@@ -17,6 +17,7 @@ export type EventStatus = 'running' | 'completed' | 'failed' | 'pending'
 export interface EnrichedEvent {
   // Identity (from raw server event)
   id: number
+  cwd?: string
   agentId: string
   hookName: string
   timestamp: number

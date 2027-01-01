@@ -165,6 +165,21 @@ describe('getModelsPricing', () => {
     expect(map).toEqual({})
   })
 
+  test('after a failed fetch it asks again in five minutes, not at every call', async () => {
+    const { getModelsPricing } = await import('./models-pricing')
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down'))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const started = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(started)
+    await getModelsPricing()
+    await getModelsPricing()
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    clock.mockReturnValue(started + 6 * 60_000)
+    await getModelsPricing()
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    vi.restoreAllMocks()
+  })
+
   test('fetch failure falls back to stale disk cache', async () => {
     // Warm disk with one fetch.
     vi.stubGlobal(

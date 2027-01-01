@@ -8,7 +8,7 @@
 2. `observe_cli.mjs` passes the event to `lib/agents/<class>.mjs`, which wraps it in an envelope: whose session, which project, and flags such as `stopsSession`. It sends that to `POST /api/events` with an ingest token.
 3. `platform/gate.ts` checks the host name, the credential, the permission and the limits, and opens the tenant's store.
 4. `routes/events.ts` hashes the event for duplicates, applies the tenant's content mode, stores it, applies the flags and sends it to open dashboards of that tenant.
-5. The dashboard derives everything else, such as an agent's status or which rows belong together, from the stream. The server does not know what a tool call means.
+5. The dashboard derives everything else, such as an agent's status or which rows belong together, from the stream. Storing an event does not look at what a tool call means; only `insights/` does, when someone asks it.
 
 When the server lacks something that only the client machine has, such as a session's readable name, its answer asks for it. `lib/callbacks.mjs` fetches it and sends it back, to the same server's callback route and nowhere else.
 
@@ -23,7 +23,11 @@ When the server lacks something that only the client machine has, such as a sess
 | `platform/redact.ts`, `retention.ts`, `import.ts`, `metrics.ts` | Masking, expiry, import, counters |
 | `storage/` | The SQL, close to upstream's |
 | `routes/`, `websocket.ts` | The API and the live stream |
+| `insights/` | What sessions did, cost and wait for: `/api/insights/*`. It reads events a page at a time, lets other requests in between and keeps short strings only, because all tenants share the process |
+| `machines/` | What machines report and what is asked of them: `/api/machines/*` |
 | `cli.ts` | The admin command line, which works on the data directory itself |
+
+The other end of `machines/` is the Python program in [`machines/`](../machines/README.md) at the root. A change to the report changes `app/server/src/machines/report.ts` and `machines/twindash/report.py` together.
 
 Tests sit beside the code. `test-context.ts` gives one a real server with tenants and tokens.
 

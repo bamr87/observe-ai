@@ -8,12 +8,26 @@ import { ScopeBar } from './scope-bar'
 import { EventFilterBar } from './event-filter-bar'
 import { ActivityTimeline } from '@/components/timeline/activity-timeline'
 import { EventStream } from '@/components/event-stream/event-stream'
+import { ReviewPage } from './review'
+import { Observability } from './observability'
 import { HomePage } from './home-page'
 import { ProjectPage } from './project-page'
+import { MachinesPage } from '@/components/machines/machines-page'
 import { useRegionShortcuts } from '@/hooks/use-region-shortcuts'
 
 export function MainPanel() {
-  const { selectedProjectId, selectedProjectSlug, selectedSessionId, routeError } = useUIStore()
+  const {
+    selectedProjectId,
+    selectedProjectSlug,
+    selectedSessionId,
+    routeError,
+    machinesPage,
+    observationPage,
+  } = useUIStore()
+
+  if (observationPage === 'review') return <ReviewPage />
+  if (observationPage) return <Observability page={observationPage} />
+  if (machinesPage !== null) return <MachinesPage key={machinesPage} name={machinesPage} />
 
   // A session route renders as soon as we know the session id — even with no
   // resolved (or no existing) project. Unassigned sessions have no project at

@@ -7,3 +7,11 @@ providers:
     allowUiUpdates: false
     updateIntervalSeconds: 30
     options: { path: /var/lib/grafana/dashboards }
+
+  # GRAFANA_DASHBOARDS_DIR, for dashboards that are not part of Observe AI.
+  - name: extra
+    folder: Your dashboards
+    type: file
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options: { path: /var/lib/grafana/extra }

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url'
 const logLevel = (process.env.OBSERVE_AI_LOG_LEVEL || 'info').toLowerCase()
 
 const dataDir = resolve(process.env.OBSERVE_AI_DATA_DIR || '../../data')
+const address = (raw: string | undefined) => (raw || '').replace(/\/+$/, '')
 const list = (raw: string | undefined) =>
   (raw || '')
     .split(',')
@@ -62,6 +63,16 @@ function readVersion(): string {
   return 'unknown'
 }
 
+/** A wrong zone would fail every request that shows a time, so it fails the start. */
+function readTimeZone(): string {
+  const timeZone = process.env.OBSERVE_AI_TIMEZONE || undefined
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone
+  } catch {
+    throw new Error(`OBSERVE_AI_TIMEZONE is not a time zone: ${timeZone}`)
+  }
+}
+
 export const config = {
   apiId: 'observe-ai',
   runtime: detectRuntime(),
@@ -84,6 +95,11 @@ export const config = {
   // Open dashboards of one tenant, each of them a live stream.
   maxStreamsPerTenant: parseInt(process.env.OBSERVE_AI_MAX_STREAMS_PER_TENANT || '200', 10),
   maxOpenStores: parseInt(process.env.OBSERVE_AI_MAX_OPEN_STORES || '64', 10),
+  // The zone that /api/insights writes times in and splits days by.
+  timeZone: readTimeZone(),
+  // What to call the machine a session ran on when the tenant's `hosts` setting
+  // does not say.
+  hostName: process.env.OBSERVE_AI_HOST_NAME || 'local',
   // Never fetch anything from the internet. Costs then use the cached price
   // list, or show as unknown.
   offline: process.env.OBSERVE_AI_OFFLINE === '1',
@@ -113,6 +129,19 @@ export const config = {
   consumerTtlMs: 30_000,
   sweepIntervalMs: 10_000,
   startupGraceMs: 60_000,
+
+  // The stores that /api/telemetry reads. Each is optional: an empty address, or
+  // one that nobody answers at, turns that part of the answers off.
+  telemetry: {
+    prometheusUrl: address(process.env.OBSERVE_AI_PROMETHEUS_URL),
+    elasticsearchUrl: address(process.env.OBSERVE_AI_ELASTICSEARCH_URL),
+    elasticsearchUser: process.env.OBSERVE_AI_ELASTICSEARCH_USER || 'observe_reader',
+    elasticsearchPassword: process.env.OBSERVE_AI_ELASTICSEARCH_PASSWORD || '',
+    phoenixUrl: address(process.env.OBSERVE_AI_PHOENIX_URL),
+    phoenixKey: process.env.OBSERVE_AI_PHOENIX_KEY || '',
+    // Read at each request: the stack writes it after this server has started.
+    phoenixKeyFile: process.env.OBSERVE_AI_PHOENIX_KEY_FILE || '',
+  },
 
   transcriptStats: {
     enabled: process.env.OBSERVE_AI_TRANSCRIPT_STATS !== '0',

@@ -11,6 +11,13 @@ export function token(name) {
   return readFileSync(file, 'utf8').trim()
 }
 
+/** Text on one line, at most `max` characters long. */
+export function clip(text, max) {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  const start = [...flat.slice(0, 2 * max + 2)] // whole characters: an emoji is two units long
+  return start.length > max ? `${start.slice(0, max - 1).join('')}…` : flat
+}
+
 export function client(base = process.env.OBSERVE_AI_URL || 'http://127.0.0.1:4990') {
   // A token goes to the server it was given for and nowhere else.
   const send = (path, init, timeout) =>
@@ -20,7 +27,7 @@ export function client(base = process.env.OBSERVE_AI_URL || 'http://127.0.0.1:49
       signal: AbortSignal.timeout(timeout),
     })
 
-  async function request(path, { bearer, body, timeout = 10_000 }) {
+  async function request(path, { bearer, body, method, timeout = 10_000 }) {
     if (isLocalUrl(base)) {
       const question = challenge(bearer)
       const answer = question && (await send(`/api/${question.path}`, {}, timeout))
@@ -31,13 +38,19 @@ export function client(base = process.env.OBSERVE_AI_URL || 'http://127.0.0.1:49
     const res = await send(
       path,
       {
-        method: body ? 'POST' : 'GET',
+        method: method ?? (body ? 'POST' : 'GET'),
         headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
         body: body && JSON.stringify(body),
       },
       timeout,
     )
-    if (!res.ok) throw new Error(`${path.split('?')[0]} answered ${res.status}`)
+    if (!res.ok) {
+      const why = await res.json().catch(() => null)
+      const reason = why?.error?.message ? `: ${why.error.message}` : ''
+      const text = `${path.split('?')[0]} answered ${res.status}${reason}`
+      const retryAfter = Number(res.headers.get('retry-after')) || 0
+      throw Object.assign(new Error(text), { status: res.status, retryAfter })
+    }
     return res
   }
 

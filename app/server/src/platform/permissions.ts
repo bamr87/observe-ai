@@ -5,15 +5,24 @@
 // decides who may call it. platform.test.ts walks every registered route and
 // fails when one has no rule.
 
-export const ROLES = ['operator', 'monitor', 'admin', 'member', 'viewer', 'ingest'] as const
+export const ROLES = [
+  'operator',
+  'monitor',
+  'admin',
+  'member',
+  'viewer',
+  'ingest',
+  'machine',
+] as const
 export type Role = (typeof ROLES)[number]
 
 /** Roles that belong to the platform and carry no tenant. */
 export const PLATFORM_ROLES: readonly Role[] = ['operator', 'monitor']
-export const TENANT_ROLES: readonly Role[] = ['admin', 'member', 'viewer', 'ingest']
+export const TENANT_ROLES: readonly Role[] = ['admin', 'member', 'viewer', 'ingest', 'machine']
 
 export type Permission =
   | 'ingest' // send events
+  | 'report' // speak for one machine
   | 'read' // read this tenant's sessions, events and stats
   | 'write' // rename, label, move and filter; never deletes
   | 'delete' // delete sessions, events and projects
@@ -31,6 +40,9 @@ const GRANTS: Record<Role, readonly Permission[]> = {
   viewer: ['read', 'self'],
   // Send-only on purpose: this token sits on every machine that runs an agent.
   ingest: ['ingest', 'self'],
+  // Reports on one machine and hears what is asked of it. Apart from `ingest`,
+  // which every agent on the machine can read.
+  machine: ['report', 'self'],
 }
 
 export function isRole(value: unknown): value is Role {
@@ -58,6 +70,7 @@ const rule = (method: string, path: RegExp, permission: Permission, tenant = tru
 
 const RULES: Rule[] = [
   // Session of the caller itself
+  // Login and its same-origin desktop approval challenge run before this gate.
   rule('GET', /^\/api\/auth\/me$/, 'self', false),
   rule('POST', /^\/api\/auth\/logout$/, 'self', false),
   rule('POST', /^\/api\/auth\/code$/, 'self', false),
@@ -80,9 +93,20 @@ const RULES: Rule[] = [
   rule('GET', /^\/api\/tenant\/audit$/, 'manage'),
 
   // Ingest
+  rule('GET', /^\/api\/review$/, 'read'),
+  rule('POST', /^\/api\/review\/(end|decision|download)$/, 'read'),
   rule('POST', /^\/api\/events$/, 'ingest'),
   rule('POST', /^\/api\/callbacks\/session-info\/[^/]+$/, 'ingest'),
   rule('POST', /^\/api\/consumer\/(heartbeat|deregister)$/, 'self', false),
+
+  // Machines. Starting and stopping things is for admins; an alert is for whoever
+  // works here.
+  rule('POST', /^\/api\/machines\/report$/, 'report'),
+  rule('POST', /^\/api\/machines\/[^/]+\/jobs\/[^/]+$/, 'manage'),
+  rule('POST', /^\/api\/machines\/[^/]+\/alerts\/ack$/, 'write'),
+  rule('POST', /^\/api\/machines\/[^/]+\/patterns\/[^/]+\/[^/]+$/, 'write'),
+  rule('GET', /^\/api\/machines(\/[^/]+(\/alerts)?)?$/, 'read'),
+  rule('DELETE', /^\/api\/machines\/[^/]+$/, 'delete'),
 
   // Deletes, before the broader write rules
   rule('POST', /^\/api\/sessions\/bulk-delete$/, 'delete'),
@@ -113,6 +137,12 @@ const RULES: Rule[] = [
   rule('GET', /^\/api\/filters$/, 'read'),
   rule('GET', /^\/api\/filters\/[^/]+$/, 'read'),
   rule('GET', /^\/api\/db\/stats$/, 'read'),
+  rule('GET', /^\/api\/telemetry\/(usage|metrics|logs|traces)$/, 'read'),
+  rule(
+    'GET',
+    /^\/api\/insights\/(activity|status|sessions|session|events|waiting|summary|flow)$/,
+    'read',
+  ),
   rule('GET', /^\/api\/changelog$/, 'self', false),
   rule('GET', /^\/api\/models\/pricing$/, 'self', false),
 ]

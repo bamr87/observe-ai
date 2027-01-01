@@ -1816,3 +1816,20 @@ describe('background poll tick migration', () => {
     unlinkSync(path)
   })
 })
+
+test('activity buckets exclude outside timestamps and count hooks exactly once', async () => {
+  const { sessionId, rootAgentId: agentId } = await seedBasic()
+  for (const [timestamp, hookName] of [
+    [1999, 'PreToolUse'],
+    [2000, 'UserPromptSubmit'],
+    [2009, 'PreToolUse'],
+    [2010, 'PostToolUseFailure'],
+    [2019, 'PostToolUse'],
+    [2020, 'PostToolUseFailure'],
+  ] as const)
+    await insertHookEvent({ timestamp, hookName, agentId, sessionId })
+  expect(await store.getActivityBuckets(2000, 10, 2, 1)).toEqual([
+    { sessionId, bucket: 0, events: 2, tools: 1, prompts: 1, failures: 0 },
+    { sessionId, bucket: 1, events: 2, tools: 0, prompts: 0, failures: 1 },
+  ])
+})

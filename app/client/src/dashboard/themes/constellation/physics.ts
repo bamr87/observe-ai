@@ -24,7 +24,7 @@ const K_ATTN = 0.045 // stronger pull for attention stars
 // guarantees the well can contain its sessions' stars.
 const WELL_MIN = 64
 const WELL_MAX = 240
-const WELL_PAD = 16 // gap between packed wells
+const WELL_PAD = 36 // gap between packed wells
 const WELL_SETTLE_ITERS = 500
 
 export interface SimNode {
@@ -39,6 +39,7 @@ export interface SimNode {
   heat: number
   /** Needs-attention flag, set by the render loop each frame. */
   attention: boolean
+  radialFraction?: number
 }
 
 export interface Well {
@@ -110,7 +111,28 @@ export function packProjects(items: ProjectInput[]): { wells: Well[]; bounds: Bo
       return { ...s, x: Math.cos(i * GA) * seedR, y: Math.sin(i * GA) * seedR }
     })
 
-  for (let iter = 0; iter < WELL_SETTLE_ITERS; iter++) {
+  // A dense tenant can have one project per session. Bound layout work by
+  // packing the sorted circles on shelves when pairwise settling is costly.
+  if (n > 90) {
+    const width =
+      Math.sqrt(nodes.reduce((sum, node) => sum + (2 * node.r + WELL_PAD) ** 2, 0)) * 1.25
+    let x = 0,
+      y = 0,
+      row = 0
+    for (const node of nodes) {
+      const size = 2 * node.r + WELL_PAD
+      if (x && x + size > width) {
+        y += row
+        row = 0
+        x = 0
+      }
+      node.x = x + node.r
+      node.y = y + node.r
+      x += size
+      row = Math.max(row, size)
+    }
+  }
+  for (let iter = 0; n <= 90 && iter < WELL_SETTLE_ITERS; iter++) {
     // weak gravity toward the origin keeps the cluster compact
     for (const a of nodes) {
       a.x -= a.x * 0.01
@@ -174,7 +196,10 @@ export function stepSimulation(
     const dx = s.x - well.cx
     const dy = s.y - well.cy
     const dist = Math.hypot(dx, dy) || 0.01
-    const desired = s.attention ? INNER_R * 0.5 : INNER_R + (well.r - INNER_R) * (1 - s.heat)
+    const edge = Math.max(INNER_R, well.r - s.baseR - 12)
+    const desired = s.attention
+      ? INNER_R * 0.5
+      : (INNER_R + (edge - INNER_R) * (1 - s.heat)) * (s.radialFraction ?? 1)
     const tx = well.cx + (dx / dist) * desired
     const ty = well.cy + (dy / dist) * desired
     const k = s.attention ? K_ATTN : K_GRAVITY
@@ -182,11 +207,17 @@ export function stepSimulation(
     s.vy += (ty - s.y) * k
   }
 
-  for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
-      const a = nodes[i]
-      const b = nodes[j]
+  // Sweep along x. Beyond the largest possible interaction distance,
+  // every remaining pair in this row has zero force.
+  const sorted = [...nodes].sort((a, b) => a.x - b.x)
+  const radii = sorted.map((s) => collisionRadius(s, hasOrbit(s)))
+  const largest = Math.max(0, ...radii)
+  for (let i = 0; i < sorted.length; i++) {
+    for (let j = i + 1; j < sorted.length; j++) {
+      const a = sorted[i]
+      const b = sorted[j]
       const dx = a.x - b.x
+      if (-dx > Math.max(CHARGE_R, radii[i] + largest)) break
       const dy = a.y - b.y
       const d2 = dx * dx + dy * dy || 0.01
       if (d2 < CHARGE_R * CHARGE_R) {
@@ -199,7 +230,7 @@ export function stepSimulation(
         b.vx -= fx
         b.vy -= fy
       }
-      const minD = collisionRadius(a, hasOrbit(a)) + collisionRadius(b, hasOrbit(b))
+      const minD = radii[i] + radii[j]
       if (d2 < minD * minD) {
         const d = Math.sqrt(d2) || 0.01
         const push = ((minD - d) / d) * 0.5

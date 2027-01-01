@@ -141,3 +141,17 @@ describe('stepSimulation', () => {
     expect(n.y).toBe(30)
   })
 })
+
+it('separates projects in a large tenant without pairwise settling', () => {
+  const { wells } = packProjects(
+    Array.from({ length: 130 }, (_, i) => ({ key: String(i), score: i % 10, containR: 80 })),
+  )
+  expect(wells).toHaveLength(130)
+  let gap = Infinity
+  wells.forEach((a, i) =>
+    wells.slice(i + 1).forEach((b) => {
+      gap = Math.min(gap, Math.hypot(a.cx - b.cx, a.cy - b.cy) - a.r - b.r)
+    }),
+  )
+  expect(gap).toBeGreaterThan(0)
+})

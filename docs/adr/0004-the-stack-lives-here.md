@@ -19,4 +19,4 @@ Metrics, logs and traces from the same agents already had a home: a collector, P
 - Tenants use the dashboard. Only operators get the store pages.
 - The masking rules exist three times, in TypeScript, Ruby and the collector's syntax. One set of samples tests all three.
 - Some of the stores have licenses that limit hosting them for others. The [operations guide](../OPERATIONS.md#licenses-of-the-stores) says which.
-- For tenants to see their own metrics and traces, telemetry has to come in through the server, which knows whose token it is. That is on the [roadmap](../ROADMAP.md).
+- Tenants read their own metrics, logs and traces through the server, at `/api/telemetry`, which knows whose token it is. For the name on that data to be proven as well, telemetry has to come in through the server too. That is on the [roadmap](../ROADMAP.md).

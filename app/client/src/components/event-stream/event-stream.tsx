@@ -1,3 +1,5 @@
+import { TimeStrip } from '@/dashboard/activity'
+import { useSearchHighlights } from './search-highlights'
 import { useMemo, useRef, useEffect, useLayoutEffect, useDeferredValue, useCallback } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useQuery } from '@tanstack/react-query'
@@ -99,7 +101,7 @@ export function EventStream() {
 
     // Text search — uses pre-computed searchText (no JSON.stringify)
     if (deferredSearchQuery && deferredSearchQuery.trim().length > 0) {
-      const q = deferredSearchQuery.toLowerCase()
+      const q = deferredSearchQuery.trim().toLowerCase()
       filtered = filtered.filter((e) => e.searchText.includes(q))
     }
 
@@ -380,12 +382,6 @@ export function EventStream() {
     if (idx < 0) return
     virtualizer.scrollToIndex(idx, { align: 'center' })
     setFlashingEventId(resolvedId)
-    const timeout = setTimeout(() => {
-      if (useUIStore.getState().flashingEventId === resolvedId) {
-        setFlashingEventId(null)
-      }
-    }, 1200)
-    return () => clearTimeout(timeout)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     scrollToEventId,
@@ -396,6 +392,15 @@ export function EventStream() {
     setFlashingEventId,
   ])
 
+  const flashingId = useUIStore((s) => s.flashingEventId)
+  useEffect(() => {
+    if (flashingId == null) return
+    const timer = setTimeout(() => setFlashingEventId(null), 1200)
+    return () => clearTimeout(timer)
+  }, [flashingId, setFlashingEventId])
+
+  useSearchHighlights(scrollRef, deferredSearchQuery, !!filteredEvents.length)
+  const times = useMemo(() => filteredEvents.map((e) => e.timestamp), [filteredEvents])
   if (!selectedSessionId) {
     return (
       <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm">
@@ -442,6 +447,14 @@ export function EventStream() {
                   {format(firstTs)} — {format(lastTs)}
                 </span>
               )}
+              <TimeStrip
+                times={times}
+                metric="Visible events"
+                jump={(i) => {
+                  useUIStore.getState().setAutoFollow(false)
+                  setScrollToEventId(filteredEvents[i].id)
+                }}
+              />
             </div>
             <div
               ref={scrollRef}

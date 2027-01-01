@@ -1,3 +1,4 @@
+import { review, useReview } from '@/hooks/use-review'
 import { useState, useRef, useEffect, useTransition, useMemo, useCallback, memo } from 'react'
 import { useEvents } from '@/hooks/use-events'
 import { useUIStore } from '@/stores/ui-store'
@@ -204,6 +205,7 @@ const LogsRow = memo(function LogsRow({
 })
 
 export function LogsModal() {
+  const reviewing = useReview()
   const { selectedSessionId } = useUIStore()
   const setScrollToEventId = useUIStore((s) => s.setScrollToEventId)
   const { data: events } = useEvents(selectedSessionId)
@@ -598,6 +600,15 @@ export function LogsModal() {
                 a.download = `logs-${selectedSessionId}.json`
                 a.click()
                 URL.revokeObjectURL(url)
+                if (reviewing) {
+                  const ids = events
+                    .filter((e) => Array.isArray(e.payload.masked_fields))
+                    .map((e) => e.id)
+                  for (let i = 0; i < ids.length; i += 2000)
+                    void review('/download', 'POST', { ids: ids.slice(i, i + 2000) }).catch(() =>
+                      console.warn('Local review download notice unavailable'),
+                    )
+                }
               }}
               title="Download logs as JSON"
               disabled={loading || !events}

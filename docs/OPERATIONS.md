@@ -60,10 +60,11 @@ oai token create --tenant acme --role ingest --name "build server"
 | --- | --- |
 | `operator` | Everything, for every tenant |
 | `monitor` | Read the server's counters, for Prometheus |
-| `admin` | Read, change and delete the tenant's data, manage its tokens, retention and masking |
-| `member` | Read, and rename or label sessions |
+| `admin` | Read, change and delete the tenant's data, manage its tokens, retention and masking, and start, stop and restart the jobs that a machine allows |
+| `member` | Read, rename or label sessions, and acknowledge or mute alerts |
 | `viewer` | Read |
 | `ingest` | Send events, and nothing else |
+| `machine` | Report on one [machine](MACHINES.md), and nothing else |
 
 Each tenant has limits, which an operator sets under **Settings → Tenants → Limits**. 0 is no limit.
 
@@ -103,11 +104,65 @@ Traces also need `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1` and `OTEL_TRACES_EXPORT
 
 A container's output joins the logs when it carries the label `ai.observe.project`. `ai.observe.repo`, `ai.observe.stack` and `ai.observe.tenant` add to it. `LABEL_PREFIX` changes the prefix, for containers that already carry labels.
 
+To show the machine itself, with its load, services, containers and alerts, see [Machines](MACHINES.md).
+
+## Read telemetry through the dashboard
+
+A token that may read also reads its own tenant's metrics, logs and traces, at the dashboard's address. Nothing else has to be published.
+
+| Request | Answers |
+| --- | --- |
+| `GET /api/telemetry/usage` | Sessions, tokens, cost and events of Claude Code. `window` is `1h`, `24h` or `7d` |
+| `GET /api/telemetry/metrics` | PromQL in `query`, over `claude_code_*` metrics. `start`, `end` and `step` make it a range |
+| `GET /api/telemetry/logs` | Log lines, newest first. Filters: `repo`, `run`, `trace`, `session`, `event`, `level`, `text`, `since`, `until` |
+| `GET /api/telemetry/traces` | Traces, or spans with `trace_id` or `session`. `slowest=true` sorts them, and `session` with `group=trace` lists the traces of one session |
+
+```bash
+curl -G -H "Authorization: Bearer $TOKEN" http://localhost:4990/api/telemetry/metrics \
+  --data-urlencode 'query=sum by (model) (increase(claude_code_token_usage_tokens_total[24h] anchored))'
+```
+
+An answer covers at most 30 days, 200 series, 100 log lines and 50 spans. Each store has ten seconds, and a tenant may have four questions open at once. A part that is not running answers `{"available": false, "reason": …}`.
+
+Telemetry without a valid tenant name is filed under `default`, and so are CI logs and unlabelled containers. Whoever reads the tenant `default` reads those.
+
+Deleting a tenant leaves its telemetry in the stores until its time is up. A new tenant with the same id would read it, so choose another id.
+
 ## Session summaries
 
 Set `DIGEST_MODEL` in `stack/.env` to a model that an Ollama server has, and `DIGEST_MODEL_URL` if it is not on this machine. Then add the `digest` part. It covers one tenant, `DIGEST_TENANT`, and files a `SessionDigest` event in each session.
 
 Prompts and commands go to that model, so use one that you run yourself. With rootless Podman a container often cannot reach a service on the host. If the digest's log shows `UND_ERR_CONNECT_TIMEOUT`, give it an address on your network.
+
+## Readable names
+
+The hooks file a session under its folder's name and call it `<branch>:<id>:claude`. `collectors/names.mjs` works out better names from what the server recorded: the repository as the project, the first prompt as the title, a task for each subagent, and the repository, pull requests and issues in the session's metadata. Run it on the machine where the agents work, because it asks git there. It is not for the container. It needs Node.js 24 and a `member` token.
+
+```bash
+export OBSERVE_AI_URL=https://observe.example.com
+export OBSERVE_AI_MEMBER_TOKEN_FILE=~/.config/observe-ai/member-token
+node collectors/names.mjs                    # a preview: nothing is written
+node collectors/names.mjs --apply --changed  # write; only sessions with something new
+node collectors/names.mjs --runs             # what it wrote before
+node collectors/names.mjs --undo <run>       # put a run back; add --apply to write
+```
+
+A name or project that a person chose is left alone. So is a session that is still running and has no name yet. `--parts` limits a run to `projects`, `titles`, `agents` or `metadata`, and adds `unassigned`, which files the sessions that have no project. `--window` reaches back `24h`, `7d`, `30d` or `all`. `--help` lists the rest.
+
+Titles hold words from prompts, so the journal in `~/.observe-ai/names` does too. It is readable by you only. A tenant that keeps no text gets no titles. Use one `NAMES_STATE` directory for each tenant.
+
+## Verdicts on traces
+
+`evaluate` reads the last day's Claude Code traces and writes a verdict onto each span and session in Phoenix: whether a tool call or a request failed, how full the context window was, how much came from the cache, and whether the session was healthy. These are plain rules, with no model. A second run replaces the first one's verdicts.
+
+```bash
+docker compose run --rm evaluate --project acme/claude-code --dry-run
+docker compose run --rm evaluate --project acme/claude-code
+```
+
+Models are taken to have a context window of 1,000,000 tokens. Set `EVALUATE_CONTEXT_WINDOWS` in `stack/.env` for smaller ones, for example `{"*": 200000, "qwen3-8b": 32768}`. `--help` lists the thresholds. Without the stack, run `node collectors/evaluate.mjs` with `PHOENIX_URL` and `PHOENIX_API_KEY`.
+
+Both commands run once and stop. Neither is on a schedule.
 
 ## Back up and restore
 
@@ -118,7 +173,7 @@ docker compose cp observe-ai:/data/backups ./backups
 
 This is safe while the server runs. To restore, stop the server and put `control.db` and `tenants/` from the backup into the data volume. Tokens are part of the backup, as hashes.
 
-The stores have their own volumes. They hold telemetry with an end date: metrics 90 days or 2 GB, logs 14 to 90 days by kind, traces 90 days.
+The stores have their own volumes. They hold telemetry with an end date: metrics 90 days or 2 GB (`METRICS_RETENTION`, `METRICS_MAX_SIZE`), logs 14 to 90 days by kind (`LOGS_RETENTION`), traces 90 days (`TRACES_RETENTION_DAYS`).
 
 ## Upgrade
 
@@ -151,6 +206,18 @@ git submodule add https://github.com/bamr87/observe-ai.git projects/observe-ai
 ```
 
 Keep settings of your own out of the submodule: write the environment file elsewhere with `ENV_FILE=<path> ./init.sh …` and start with `docker compose --env-file <path> -f projects/observe-ai/stack/compose.yml up -d`. `OBSERVE_AI_NETWORK` names the network. The services answer there to plain names such as `prometheus`, so do not join it to a network that has those names already. `compose.expose.yml` publishes Prometheus, Elasticsearch and the log intakes on loopback for tools that query them.
+
+These settings take what is yours from outside the checkout:
+
+| Setting | What it takes |
+| --- | --- |
+| `SCRAPE_CONFIG_DIR` | A folder of Prometheus scrape jobs: each `*.yml` holds a `scrape_configs:` list. The job names `observe-ai`, `agents` and `node` are taken |
+| `GRAFANA_DASHBOARDS_DIR` | A folder of Grafana dashboards. They use the data sources `observe-metrics` and `observe-logs` |
+| `LOGS_RETENTION` | Days to keep a kind of log, such as `claude=30 journal=7`. The kinds are `actions`, `app`, `claude`, `container`, `journal` and `triage` |
+| `LABEL_PREFIX` | The prefix of the container labels that you already use |
+| `OBSERVE_AI_PORT`, `OTLP_HTTP_PORT`, `GRAFANA_PORT`, `KIBANA_PORT`, `PHOENIX_PORT` | The ports, when other programs already know an address |
+
+Folders are absolute paths, or relative to `stack/`. For more, such as another network, add a compose file of your own with a second `-f`; it can change any service.
 
 ## Licenses of the stores
 

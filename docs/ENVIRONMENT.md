@@ -40,10 +40,21 @@ Read by `app/server/src/config.ts`. The CLI sets them when it starts the server 
 | `OBSERVE_AI_MAX_STREAMS_PER_TENANT` | `200` | Live streams one tenant may have open. Each open dashboard tab is one. |
 | `OBSERVE_AI_MAX_OPEN_STORES` | `64` | Tenant databases held open at once. |
 | `OBSERVE_AI_OFFLINE` | *(unset)* | `1` never fetches anything from the internet. Costs then use the cached price list. |
+| `OBSERVE_AI_TIMEZONE` | the server's own | The time zone of `/api/insights`: its times, and where a day begins. An IANA name such as `Europe/Berlin`; the server does not start with a name it does not know. A container's own zone is usually UTC. |
+| `OBSERVE_AI_HOST_NAME` | `local` | What `/api/insights` calls the machine of a session whose directory matches none of the tenant's `hosts`. |
 | `OBSERVE_AI_CLIENT_DIST_PATH` | derived | Path to the built React client (`app/client/dist`). Empty in dev runtime (Vite serves the client). |
 | `OBSERVE_AI_ALLOW_DB_RESET` | `backup` | Admin reset policy: `allow` (wipe without backup), `backup` (snapshot the DB then wipe), `deny` (refuse). |
 | `OBSERVE_AI_SHUTDOWN_DELAY_MS` | `0`; the CLI sets `30000` | Milliseconds without a connected client before the server stops itself. `0` never does. |
 | `OBSERVE_AI_LOG_LEVEL` | `info` | Server log level. Same values as the CLI variable. |
+
+## Session insights
+
+`/api/insights/*` works out what sessions did, cost and wait for. Two of its settings belong to a tenant, because they describe that tenant's machines and repositories. An admin of the tenant changes them with `PATCH /api/tenant/settings`; both are empty at first.
+
+| Setting | Example | Purpose |
+| --- | --- | --- |
+| `hosts` | `{"mac": "/Users/"}` | Names a machine by how the paths on it begin. Every other session is on `OBSERVE_AI_HOST_NAME`. |
+| `repositories` | `{"shop": ["shop-review"]}` | Repositories whose subdirectories count as the repository itself, each with the other names it is checked out under. A directory under its `projects/` still counts as a repository of its own. Without this a session belongs to the last part of its directory. |
 
 ## Transcript stats
 
@@ -58,6 +69,20 @@ Reads the agents' own transcripts to show token use, models and cost estimates p
 | `OBSERVE_AI_TRANSCRIPT_CODEX_CONTAINER_BASE` | `/host/.codex/sessions` | Fixed container-side mount point for the Codex bind mount. |
 
 In `docker` runtime the CLI populates these from the resolved host paths and mounts each directory read-only. In `local` / `dev` runtime the server reads transcripts directly from the host paths, so the `_CONTAINER_BASE` pair is left empty. Missing host directories are silently skipped — a user without Codex installed doesn't need to clear the codex env vars.
+
+## Telemetry stores
+
+What `/api/telemetry` reads, for the tenant that asks. `stack/compose.yml` sets all of them. Without an address, or while nothing answers there, that part of the answer is `{"available": false, "reason": …}` and the rest of the server is not affected.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `OBSERVE_AI_PROMETHEUS_URL` | *(unset)* | Prometheus. It has no sign-in, so only the network protects it. |
+| `OBSERVE_AI_ELASTICSEARCH_URL` | *(unset)* | Elasticsearch. |
+| `OBSERVE_AI_ELASTICSEARCH_USER` | `observe_reader` | An account that can only read `logs-observe.*`. |
+| `OBSERVE_AI_ELASTICSEARCH_PASSWORD` | *(unset)* | Its password. The stack passes `LOGS_READER_PASSWORD`. |
+| `OBSERVE_AI_PHOENIX_URL` | *(unset)* | Phoenix. |
+| `OBSERVE_AI_PHOENIX_KEY` | *(unset)* | An API key of a Phoenix viewer. |
+| `OBSERVE_AI_PHOENIX_KEY_FILE` | *(unset)* | A file that holds the key instead. It is read at each request, because the stack writes it after the server has started. |
 
 ## Docker / runtime selection
 
@@ -88,8 +113,22 @@ Rarely user-set.
 | `OBSERVE_AI_URL` | `http://127.0.0.1:4990` | The server. |
 | `OBSERVE_AI_TOKEN`, `OBSERVE_AI_TOKEN_FILE` | *(needed)* | An `ingest` token. |
 | `OBSERVE_AI_READ_TOKEN`, `OBSERVE_AI_READ_TOKEN_FILE` | *(needed by the digest)* | A `viewer` token. |
+| `OBSERVE_AI_MEMBER_TOKEN`, `OBSERVE_AI_MEMBER_TOKEN_FILE` | *(needed by names)* | A `member` token. |
 | `DIGEST_MODEL` | *(needed by the digest)* | The model's name on the model server. |
 | `DIGEST_MODEL_URL` | `http://127.0.0.1:11434` | An Ollama server. In the stack: `http://host.docker.internal:11434`. |
 | `DIGEST_STATE` | `digest-state.json` | Where the digest keeps its place. |
 | `GROK_BOT_DIR` | `~/.grokbot` | Where Grok Bot keeps its files. |
 | `GROK_BOT_STATE` | `~/.observe-ai/grok-bot.json` | Where the collector keeps its place. |
+| `NAMES_KEY` | `observe` | The metadata key that names writes under. `--key` wins. |
+| `NAMES_STATE` | `~/.observe-ai/names` | The journal of names, for `--undo`, and the sessions it is done with. |
+| `PHOENIX_URL` | `http://127.0.0.1:4994` | Where evaluate finds Phoenix. |
+| `PHOENIX_API_KEY`, `PHOENIX_API_KEY_FILE` | *(needed in the stack)* | A Phoenix key, or `PHOENIX_ADMIN_SECRET`. |
+| `EVALUATE_PROJECT` | `default/claude-code` | The Phoenix project: `<tenant>/<service>`. |
+| `EVALUATE_WINDOW` | `24h` | How far back to read: hours or days, at most `30d`. |
+| `EVALUATE_MAX_SPANS` | `5000` | Read no more spans than this. |
+| `EVALUATE_IDENTIFIER` | `observe-ai` | Marks these verdicts. A run replaces those with the same identifier. |
+| `EVALUATE_CONTEXT_WINDOWS` | `{"*": 1000000}` | Context windows in tokens by model, as JSON. `*` is every other model. |
+| `EVALUATE_PRESSURE_HIGH`, `EVALUATE_PRESSURE_OVERFLOW` | `0.6`, `0.9` | The parts of the window from which pressure is high, and overflow. |
+| `EVALUATE_THRASH_COMPACTIONS` | `3` | This many compactions in a session are failing. |
+
+Each `EVALUATE_` setting has a flag of the same name, such as `--max-spans`, which wins. In the stack, `.env` passes on `EVALUATE_PROJECT` and `EVALUATE_CONTEXT_WINDOWS`; give the others as flags.

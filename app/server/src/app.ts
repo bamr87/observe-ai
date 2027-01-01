@@ -1,3 +1,4 @@
+import { desktopAuth } from './desktop-auth'
 // app/server/src/app.ts
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
@@ -24,6 +25,10 @@ import notificationsRouter from './routes/notifications'
 import changelogRouter from './routes/changelog'
 import transcriptStatsRouter from './routes/transcript-stats'
 import modelsRouter from './routes/models'
+import machinesRouter from './machines/routes'
+import telemetryRouter from './telemetry/routes'
+import reviewRouter from './routes/review'
+import insightsRouter from './routes/insights'
 
 export function createApp(platform: Platform) {
   const app = new Hono<AppEnv>()
@@ -50,6 +55,7 @@ export function createApp(platform: Platform) {
   })
   app.route('/api', healthRouter(platform))
   app.route('/', loginRouter(platform))
+  app.route('/', desktopAuth(platform))
 
   // Everything below needs a credential. The gate reads the body, after it has
   // decided whom to let in.
@@ -68,6 +74,7 @@ export function createApp(platform: Platform) {
     })
   })
   app.route('/api', adminRouter(platform))
+  app.route('/api', reviewRouter)
   app.route('/api', eventsRouter)
   app.route('/api', projectsRouter)
   app.route('/api', sessionsRouter)
@@ -80,6 +87,9 @@ export function createApp(platform: Platform) {
   app.route('/api', filtersRouter)
   app.route('/api', transcriptStatsRouter)
   app.route('/api', modelsRouter)
+  app.route('/api', machinesRouter)
+  app.route('/api', telemetryRouter)
+  app.route('/api', insightsRouter)
 
   // Global error handler — catches any uncaught exception from a route
   // handler. The detail stays in the server's log: it can hold a file path or

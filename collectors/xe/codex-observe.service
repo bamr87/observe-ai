@@ -1,0 +1,14 @@
+[Unit]
+Description=Local Codex session and tool metadata for Agents Observe and Observe AI
+After=agents-observe.service
+
+[Service]
+ExecStart=/usr/bin/python3 -B %h/.local/share/agents-observe/xe/capture.py
+UMask=0077
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

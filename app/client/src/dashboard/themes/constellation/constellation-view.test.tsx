@@ -1,16 +1,12 @@
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { cleanup, screen, fireEvent } from '@testing-library/react'
 import { renderWithProviders } from '@/test/test-utils'
 import { useUIStore } from '@/stores/ui-store'
 import { ConstellationView } from './constellation-view'
 import type { RecentSession } from '@/types'
 
-// The constellation fetches its own activity-windowed sessions; mock that hook.
-let mockWindowed: { data: RecentSession[]; isLoading: boolean } = { data: [], isLoading: false }
-vi.mock('@/hooks/use-windowed-sessions', () => ({
-  useWindowedSessions: () => mockWindowed,
-}))
-
+import { useExplorer } from '../../explorer'
+let dataset: { data: RecentSession[]; isLoading: boolean } = { data: [], isLoading: false }
 function session(id: string, over: Partial<RecentSession> = {}): RecentSession {
   return {
     id,
@@ -30,17 +26,30 @@ function session(id: string, over: Partial<RecentSession> = {}): RecentSession {
   }
 }
 
-const props = { sessions: [], isLoading: false, onOpenSession: () => {} }
+const props = {
+  get sessions() {
+    return dataset.data
+  },
+  explorer: { volumes: new Map<string, number>(), index: new Map(), error: false },
+  isLoading: false,
+  onOpenSession: () => {},
+}
 
+beforeEach(() => {
+  useExplorer.setState({ rail: false })
+  localStorage.setItem('observe-ai-constellation-collapsed', '0')
+})
 afterEach(() => {
   cleanup()
+  useExplorer.setState(useExplorer.getInitialState())
+  localStorage.clear()
   useUIStore.getState().clearPreviewSession()
-  mockWindowed = { data: [], isLoading: false }
+  dataset = { data: [], isLoading: false }
 })
 
 describe('ConstellationView', () => {
   it('mounts and renders a star + well label per session/project without throwing', () => {
-    mockWindowed = {
+    dataset = {
       data: [
         session('swift-otter'),
         session('calm-harbor', { projectName: 'beta', projectId: 2, projectSlug: 'beta' }),
@@ -57,7 +66,7 @@ describe('ConstellationView', () => {
 
   it('shows names in the tooltip as text, whatever they contain', () => {
     const name = '<meta http-equiv="refresh" content="0;url=//evil.example">'
-    mockWindowed = { data: [session('s1', { slug: name, projectName: name })], isLoading: false }
+    dataset = { data: [session('s1', { slug: name, projectName: name })], isLoading: false }
     const { container } = renderWithProviders(<ConstellationView {...props} />)
     const star = [...container.querySelectorAll('g')].filter((g) => {
       fireEvent.mouseEnter(g)
@@ -70,14 +79,19 @@ describe('ConstellationView', () => {
     expect(container.querySelector('meta')).toBeNull()
   })
 
-  it('shows an empty state when there are no sessions in the window', () => {
-    mockWindowed = { data: [], isLoading: false }
+  it('supports keyboard preview and pause while exploring', () => {
+    dataset.data = [session('hello')]
     renderWithProviders(<ConstellationView {...props} />)
-    expect(screen.getByText(/No sessions active in the last 24 hours/i)).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Pause motion'))
+    expect(screen.getByLabelText('Resume motion')).toBeTruthy()
+    fireEvent.keyDown(screen.getByLabelText('Preview hello in alpha'), { key: 'Enter' })
+    expect(useUIStore.getState().previewSessionId).toBe('hello')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(useUIStore.getState().previewSessionId).toBeNull()
   })
 
   it('runs its animation frame without error', () => {
-    mockWindowed = { data: [session('a')], isLoading: false }
+    dataset = { data: [session('a')], isLoading: false }
     let fired = false
     const raf = vi
       .spyOn(globalThis, 'requestAnimationFrame')
@@ -93,7 +107,7 @@ describe('ConstellationView', () => {
   })
 
   it('renders inline sliders and collapses the controls to a gear', () => {
-    mockWindowed = { data: [session('a')], isLoading: false }
+    dataset = { data: [session('a')], isLoading: false }
     renderWithProviders(<ConstellationView {...props} />)
     // sliders present
     expect(screen.getByText('window')).toBeTruthy()
@@ -110,7 +124,7 @@ describe('ConstellationView', () => {
   })
 
   it('sets the sidebar preview on focus and clears it on background click', () => {
-    mockWindowed = { data: [session('swift-otter', { projectId: 7 })], isLoading: false }
+    dataset = { data: [session('swift-otter', { projectId: 7 })], isLoading: false }
     const { container } = renderWithProviders(<ConstellationView {...props} />)
     expect(useUIStore.getState().previewSessionId).toBeNull()
 

@@ -1,3 +1,4 @@
+import { Highlight } from '@/dashboard/activity'
 import { useUIStore } from '@/stores/ui-store'
 import { cn } from '@/lib/utils'
 import { Clock, Folder, Activity } from 'lucide-react'
@@ -27,12 +28,14 @@ function shortenCwd(cwd: string): string {
 interface SessionListProps {
   sessions: (Session | RecentSession)[]
   showProject?: boolean
+  query?: string
   sortBy?: 'activity' | 'created'
 }
 
 export function SessionList({
   sessions,
   showProject = false,
+  query = '',
   sortBy = 'activity',
 }: SessionListProps) {
   const openSession = useUIStore((s) => s.openSession)
@@ -58,6 +61,7 @@ export function SessionList({
       {sessions.map((session) => (
         <SessionRow
           key={session.id}
+          query={query}
           session={session}
           showProject={showProject}
           sortBy={sortBy}
@@ -79,11 +83,13 @@ function SessionRow({
   showProject,
   sortBy,
   onSelect,
+  query,
 }: {
   session: Session | RecentSession
   showProject: boolean
   sortBy: 'activity' | 'created'
   onSelect: () => void
+  query: string
 }) {
   const label = session.slug || session.id.slice(0, 8)
   const cwd = typeof session.metadata?.cwd === 'string' ? session.metadata.cwd : null
@@ -100,6 +106,7 @@ function SessionRow({
     // attention) doesn't produce an invalid nested-<button> tree.
     <div
       role="button"
+      data-session-result=""
       tabIndex={0}
       className={cn(
         'w-full text-left px-4 py-3 hover:bg-accent/50 transition-colors cursor-pointer',
@@ -140,11 +147,13 @@ function SessionRow({
             )}
           />
         )}
-        <span className="text-sm font-medium truncate">{label}</span>
+        <span className="text-sm font-medium truncate">
+          <Highlight text={label} query={query} />
+        </span>
         <div className="flex items-center gap-1.5 ml-auto shrink-0">
-          {/* event count badge removed — counts are no longer
-              denormalized on the session row. Re-add via
-              GROUP BY or use-agents-derived counts when needed. */}
+          <span className="text-xs text-muted-foreground">
+            {session.eventCount?.toLocaleString()} {session.eventCount != null ? 'events' : ''}
+          </span>
         </div>
       </div>
       <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
@@ -154,9 +163,14 @@ function SessionRow({
             <span className="truncate">{projectName}</span>
           </span>
         )}
+        {!!session.agentClasses?.length && (
+          <span className="truncate">
+            <Highlight text={session.agentClasses.join(', ')} query={query} />
+          </span>
+        )}
         {cwd && (
           <span className="truncate text-muted-foreground/80 dark:text-muted-foreground/60">
-            {shortenCwd(cwd)}
+            <Highlight text={shortenCwd(cwd)} query={query} />
           </span>
         )}
         <span className="flex items-center gap-1 ml-auto shrink-0">
