@@ -221,12 +221,13 @@ function withConversation(base: AgentClassRegistration): AgentClassRegistration 
       } else if (e.hookName === 'AgentUsage' || e.hookName === 'CodexRequest') {
         const u = usageOf(e)
         if (
+          e.hookName === 'AgentUsage' &&
           e.payload.source === 'codex' &&
           ctx
             .getAgentEvents(e.agentId)
             .some(
               (x) =>
-                x.hookName === 'AgentUsage' &&
+                (x.hookName === 'AgentUsage' || x.hookName === 'CodexRequest') &&
                 x.timestamp === e.timestamp &&
                 x.payload.source === 'codex',
             )

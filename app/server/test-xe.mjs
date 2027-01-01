@@ -40,9 +40,18 @@ const row = {
     },
     agent: { name: 'Worker', description: 'test worker', type: 'test' },
   },
-  payload: { usage: { input_tokens: 20, cached_input_tokens: 15, output_tokens: 3 } },
+  payload: {
+    source: 'codex',
+    source_id: 'ref-1',
+    usage: { input_tokens: 20, cached_input_tokens: 15, output_tokens: 3 },
+  },
 }
-const lines = [row, row, { ...row, hookName: 'PostToolUseFailure', payload: { source_id: '42' } }]
+const lines = [
+  row,
+  row,
+  { ...row, _meta: { ...row._meta, agent: { name: 'Renamed' } } },
+  { ...row, hookName: 'PostToolUseFailure', payload: { source_id: '42' } },
+]
   .map((r) => JSON.stringify(r))
   .join('\n')
 run('migrate', lines)

@@ -25,6 +25,12 @@ const copy = new Database(snapshot, { readonly: true })
 if (copy.pragma('integrity_check', { simple: true }) !== 'ok') throw Error('Backup failed')
 copy.close()
 const store = new SqliteAdapter(file)
+// Replaying an old source with richer hints changes the envelope signature.
+// Require the same native reference, time, hook and both identities as well.
+const existingSource = store.db.prepare(`
+  SELECT 1 FROM events WHERE session_id=? AND timestamp=? AND agent_id=? AND hook_name=?
+    AND json_extract(payload,'$.source')=? AND json_extract(payload,'$.source_id')=? LIMIT 1
+`)
 const counts = {},
   projects = new Map(),
   sessions = new Set(),
@@ -39,6 +45,19 @@ async function write() {
       if (await store.findEventBySignatureHash(signatureHash)) continue
       const { envelope: e } = applyContentMode(normalize(protect(raw)), 'redacted')
       const { sessionId, agentId, agentClass, hookName, payload, _meta } = e
+      if (
+        payload.source &&
+        payload.source_id != null &&
+        existingSource.get(
+          sessionId,
+          timestamp,
+          agentId,
+          hookName,
+          payload.source,
+          payload.source_id,
+        )
+      )
+        continue
       {
         const slug = _meta.project.slug
         if (!projects.has(slug))

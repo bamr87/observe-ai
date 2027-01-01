@@ -1,16 +1,6 @@
 #!/usr/bin/env python3
-"""Forward Grok Bot's on-machine activity into the local agents-observe dashboard.
-
-Grok Bot's chats run on its cloud computer. This box never receives those
-transcripts, and the desktop app fires no hooks. The activity that does land
-here is the local-exec daemon (connected / dropped) and each approved local
-tool, recorded in ~/.grokbot/local-tool-approvals.json. This process posts
-those into agents-observe the same way the Claude Code hook posts an event:
-one envelope per occurrence, loopback only.
-
-Cloud chat history is not pulled. `grok sessions list` still cannot read it
-on this login (the session-search token is rejected), and Enterprise
-OpenTelemetry export is a team setting this machine does not have.
+"""Forward local approvals and daemon status directly to authenticated Observe AI.
+The Grok cloud collector handles conversations independently.
 """
 
 from __future__ import annotations
@@ -121,6 +111,7 @@ def base_envelope(
     payload["source"] = "grok-bot"
     if "tool_input" in payload:
         payload["input"] = payload.pop("tool_input")
+        payload["context"] = {"approval_id": payload.pop("approval_id", None)}
     return enrich(
         envelope,
         str(HOME),

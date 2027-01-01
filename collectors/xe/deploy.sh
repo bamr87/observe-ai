@@ -45,7 +45,7 @@ podman run -d --name observe-ai-review --network=pasta:--map-host-loopback,10.0.
   -e OBSERVE_AI_PHOENIX_URL=http://10.0.2.2:6006 \
   -e OBSERVE_AI_TRANSCRIPT_STATS=0 -e OBSERVE_AI_SHUTDOWN_DELAY_MS=0 \
   -p 127.0.0.1:4990:4990 -v "$volume:/data" "$image"
-curl -fsS --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:4990/api/health
+curl -fs --max-time 5 --retry 10 --retry-all-errors --retry-delay 1 -o /dev/null http://127.0.0.1:4990/api/health
 # Only the reporter reads this credential. Do not send it to stdout or argv.
 if [[ ! -s "$base/xe-machine" ]]; then
   podman exec -i observe-ai-review node --import tsx --input-type=module <<'JS'
@@ -60,6 +60,7 @@ JS
 fi
 install -d -m700 "$base/xe"
 install -m600 collectors/xe/*.py collectors/xe/*.mjs "$base/xe/"
+chmod 700 "$base/xe/open-dashboard.py"
 install -m600 collectors/xe/*.service "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
 systemctl --user enable --now "${new[@]}"
